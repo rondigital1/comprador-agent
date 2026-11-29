@@ -199,6 +199,8 @@ Next implementation slice:
 - [Implementation plan](docs/implementation-plan.md)
 - [Work breakdown](docs/work-breakdown.md)
 - [Trust and quality plan](docs/trust-and-quality.md)
+- [Preference profile design](docs/preference-profile-design.md) and
+  [clickable prototype](docs/prototypes/taste-calibration.html)
 
 Current external behavior was checked on July 31, 2026. Recheck Google scope,
 publishing, retention, and verification rules before adding users.

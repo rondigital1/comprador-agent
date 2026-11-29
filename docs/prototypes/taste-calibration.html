@@ -1,0 +1,239 @@
+<title>Casero Taste Calibration</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a shipped product mock-up, calm and exact
+   IDEA the real Casero phone screen beside the agent's own notebook of what it has learned
+   PICTURE the live app (left) and the agent's preference bars moving as you tap (right)
+   COLOUR white ground, ink #0b0b10, signal green #00a862 leads, mist #eafaf2, warn amber for avoid
+   TYPE Geist throughout (Casero's app face), weights carry hierarchy
+   LAYOUT laptop: app frame 400px + agent panel; 720px: same two columns tighter; phone: app first, panel below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0d0c);--ink:light-dark(#0b0b10,#eef2ef);--dim:light-dark(#5b6360,#9aa59f);--line:light-dark(#e3e7e5,#26302b);--card:light-dark(#ffffff,#131815);--mist:light-dark(#eafaf2,#10261b);--green:light-dark(#00a862,#2fd18a);--greenInk:light-dark(#00704a,#5fe3a6);--avoid:light-dark(#c2410c,#fb923c);--frame:light-dark(#f4f6f5,#0f1311)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px;font-weight:700}
+.sub{color:var(--dim);margin:0 0 22px;max-width:62ch}
+.layout{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:720px){.layout{grid-template-columns:minmax(0,400px) minmax(0,1fr)}}
+.app{background:var(--frame);border:1px solid var(--line);border-radius:28px;padding:14px;min-height:640px;display:flex;flex-direction:column}
+.status{display:flex;justify-content:space-between;font-size:13px;font-weight:600;padding:2px 10px 10px}
+.screen{flex:1;display:flex;flex-direction:column;gap:14px;padding:4px 6px}
+.screen h2{font-size:24px;line-height:1.1;letter-spacing:-.02em;margin:4px 0 0}
+.screen p{margin:0;color:var(--dim);font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 14px;cursor:pointer;min-height:40px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:focus-visible,.btn:focus-visible,.pick:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.arch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.arch button{text-align:left;font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:14px;padding:12px;cursor:pointer}
+.arch button b{display:block;font-size:15px}
+.arch button span{font-size:13px;color:var(--dim)}
+.arch button[aria-pressed=true]{border-color:var(--green);box-shadow:0 0 0 2px var(--green) inset}
+.btn{font:inherit;font-weight:600;border:0;border-radius:14px;padding:14px 16px;min-height:48px;cursor:pointer;background:var(--green);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.spacer{flex:1}
+.progress{height:6px;background:var(--line);border-radius:6px;overflow:hidden}
+.progress i{display:block;height:100%;background:var(--green);transition:width .3s}
+.meta{display:flex;justify-content:space-between;font-size:13px;color:var(--dim)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.pick{font:inherit;color:var(--ink);text-align:left;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:6px;transition:transform .15s}
+.pick:hover{transform:translateY(-2px)}
+.pick[aria-pressed=true]{border-color:var(--green);box-shadow:0 0 0 2px var(--green) inset}
+.pick svg{width:100%;aspect-ratio:1;background:var(--mist);border-radius:12px;display:block}
+.pick b{font-size:14px;line-height:1.25}
+.pick span{font-size:13px;color:var(--dim)}
+.price{font-weight:600;color:var(--ink)!important;white-space:nowrap}
+.why{background:var(--mist);border-radius:14px;padding:10px 12px;font-size:14px}
+.why b{color:var(--greenInk)}
+.trait{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.trait b{font-size:15px}
+.trait small{grid-column:1/-1;color:var(--dim);font-size:13px}
+.trait select{font:inherit;font-size:14px;border:1px solid var(--line);border-radius:10px;padding:6px 8px;background:var(--bg);color:var(--ink)}
+.trait.avoid b{color:var(--avoid)}
+.bar{grid-column:1/-1;height:4px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--green)}
+.list{display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:420px}
+input[type=text]{font:inherit;font-size:16px;width:100%;border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--card);color:var(--ink)}
+.result{display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px}
+.result svg{width:88px;height:88px;background:var(--mist);border-radius:12px}
+.result .tag{font-size:12px;font-weight:600;color:var(--greenInk)}
+.result ul{margin:4px 0 6px;padding-left:16px;font-size:13px;color:var(--dim)}
+.result .row button{font:inherit;font-size:13px;padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;min-height:34px}
+.panel{display:flex;flex-direction:column;gap:18px}
+.panel h3{font-size:18px;margin:0;letter-spacing:-.01em}
+.panel .note{color:var(--dim);font-size:14px;margin:4px 0 0}
+.dims{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.dim{border-top:1px solid var(--line);padding-top:10px}
+.dim h4{margin:0 0 6px;font-size:14px;display:flex;justify-content:space-between}
+.dim h4 span{color:var(--dim);font-weight:500}
+.w{display:grid;grid-template-columns:72px minmax(0,1fr) 40px;align-items:center;gap:8px;font-size:13px;height:22px}
+.w .track{position:relative;height:10px;background:linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat}
+.w .track i{position:absolute;top:0;height:100%;border-radius:2px;transition:all .35s}
+.w .v{text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
+.next{background:var(--mist);border-radius:14px;padding:12px 14px;font-size:14px}
+.log{font-size:13px;color:var(--dim);margin:0;padding-left:18px;max-height:180px;overflow:auto}
+.log li{margin-bottom:3px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="band">
+  <h1>Teach the agent your taste</h1>
+  <p class="sub">A clickable prototype of the preference flow for Casero. Tap through the app. The agent panel shows what the agent learns from each tap and why it picks the next question. All products are sample data.</p>
+  <div class="layout">
+    <div class="app" aria-live="polite">
+      <div class="status"><span>9:41</span><span>Casero</span></div>
+      <div class="screen" id="screen"></div>
+    </div>
+    <section class="panel" aria-label="Agent's view">
+      <div>
+        <h3>What the agent has learned</h3>
+        <p class="note" id="summary"></p>
+      </div>
+      <div class="dims" id="dims"></div>
+      <div class="next" id="next"></div>
+      <div>
+        <h3>Signals so far</h3>
+        <ol class="log" id="log"></ol>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+{
+const DIMS={style:['modern','classic','industrial','scandi'],material:['wood','metal','fabric','plastic'],color:['black','white','natural','bold'],price:['budget','mid','premium']};
+const LABEL={modern:'Modern',classic:'Classic',industrial:'Industrial',scandi:'Scandinavian',wood:'Wood',metal:'Metal',fabric:'Fabric',plastic:'Plastic',black:'Black',white:'White',natural:'Natural',bold:'Bold colour',budget:'Budget',mid:'Mid-range',premium:'Premium'};
+const DNAME={style:'Style',material:'Material',color:'Colour',price:'Price tier'};
+const P=[
+['lamp','Arc reading lamp','scandi','wood','natural','mid',89],['lamp','Pivot task lamp','industrial','metal','black','budget',34],['lamp','Dome lamp','modern','metal','white','mid',72],['lamp','Linen drum lamp','classic','fabric','white','mid',65],['lamp','Pop clip lamp','modern','plastic','bold','budget',22],['lamp','Banker brass lamp','classic','metal','natural','premium',189],['lamp','Oak column lamp','scandi','wood','white','premium',210],['lamp','Gooseneck LED lamp','modern','metal','black','budget',29],
+['chair','Bentwood side chair','scandi','wood','natural','mid',149],['chair','Shell office chair','modern','plastic','white','budget',79],['chair','Steel stool chair','industrial','metal','black','budget',59],['chair','Wingback chair','classic','fabric','bold','premium',640],['chair','Mesh task chair','modern','fabric','black','mid',229],['chair','Walnut desk chair','classic','wood','natural','premium',520],
+['shelf','Pipe shelf','industrial','metal','black','mid',139],['shelf','Ladder shelf','scandi','wood','natural','budget',69],['shelf','Cube shelf','modern','plastic','bold','budget',49],['shelf','Solid oak bookcase','classic','wood','natural','premium',780],['shelf','Wire shelf','industrial','metal','white','budget',45],['shelf','Floating shelves','modern','wood','white','mid',95]
+].map((a,i)=>({id:i,type:a[0],name:a[1],style:a[2],material:a[3],color:a[4],price:a[5],usd:a[6]}));
+const ARCH={life:{name:'Buy it once',d:'Durable over cheap',w:{'material:wood':.5,'price:premium':.4,'price:budget':-.4,'material:plastic':-.4}},value:{name:'Best value',d:'Good enough, lowest cost',w:{'price:budget':.6,'price:premium':-.6}},design:{name:'Design first',d:'Looks matter most',w:{'style:modern':.3,'color:bold':.3,'style:scandi':.3}},easy:{name:'Just works',d:'No strong views',w:{}}};
+const ROUNDS=8;
+let S;
+function reset(){S={view:'start',cats:new Set(['Home office']),arch:null,w:{},n:{},kind:{},stated:{},seen:new Set(),round:0,pair:null,chosen:null,reasons:new Set(),log:[],query:'Reading lamp for a small desk',budget:null,results:null,why:''};render();}
+const feats=p=>Object.keys(DIMS).map(d=>d+':'+p[d]);
+const score=p=>feats(p).reduce((s,f)=>s+(S.w[f]||0),0);
+const sig=x=>1/(1+Math.exp(-x));
+const add=(f,v)=>{S.w[f]=Math.max(-2.5,Math.min(2.5,(S.w[f]||0)+v));};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function conf(d){const ws=DIMS[d].map(v=>S.w[d+':'+v]||0).sort((a,b)=>b-a);const ev=DIMS[d].reduce((s,v)=>s+(S.n[d+':'+v]||0),0);return Math.min(1,(ws[0]-ws[1])*.22+ev*.03);}
+function overall(){const ds=Object.keys(DIMS);return Math.round(ds.reduce((s,d)=>s+conf(d),0)/ds.length*100);}
+function choosePair(){
+  let best=null;
+  for(const a of P)for(const b of P){
+    if(a.id>=b.id||a.type!==b.type)continue;
+    const key=a.id+'-'+b.id;if(S.seen.has(key))continue;
+    const diff=Object.keys(DIMS).filter(d=>a[d]!==b[d]);
+    if(diff.length<1||diff.length>3)continue;
+    const unc=Math.abs(score(a)-score(b));
+    const nov=diff.reduce((s,d)=>s+(1-conf(d)),0)/diff.length;
+    const cost=unc-nov*1.2+(diff.length===2?0:.15)+(S.pair&&S.pair[0].type===a.type?.2:0);
+    if(!best||cost<best.cost)best={a,b,cost,diff};
+  }
+  if(!best)return null;
+  S.seen.add(best.a.id+'-'+best.b.id);
+  const weak=best.diff.slice().sort((x,y)=>conf(x)-conf(y))[0];
+  S.why=`Next pair differs on <b>${best.diff.map(d=>DNAME[d].toLowerCase()).join(' and ')}</b>. The agent is least sure about ${DNAME[weak].toLowerCase()} (${Math.round(conf(weak)*100)}% confident), and its model predicts a ${Math.round(sig(score(best.a)-score(best.b))*100)}/${100-Math.round(sig(score(best.a)-score(best.b))*100)} split, so your answer teaches it the most.`;
+  return Math.random()<.5?[best.a,best.b]:[best.b,best.a];
+}
+function learn(win,lose){
+  const g=1-sig(score(win)-score(lose)),lr=.9;
+  for(const d of Object.keys(DIMS)){if(win[d]===lose[d])continue;const fw=d+':'+win[d],fl=d+':'+lose[d];add(fw,lr*g);add(fl,-lr*g);S.n[fw]=(S.n[fw]||0)+1;S.n[fl]=(S.n[fl]||0)+1;}
+}
+function art(p,size){
+  const fill={black:'#2a2d2c',white:'#f7f7f5',natural:'#c99a66',bold:'#e0503a'}[p.color];
+  const stroke=p.color==='white'?'#b9c0bc':'rgba(0,0,0,.25)';
+  const pat=p.material==='wood'?'url(#wood)':p.material==='fabric'?'url(#fab)':p.material==='metal'?'url(#met)':fill;
+  const shape={lamp:`<rect x="34" y="84" width="32" height="6" rx="2" fill="${fill}" stroke="${stroke}"/><path d="M50 84 L44 52 L62 34" fill="none" stroke="${fill}" stroke-width="4" stroke-linecap="round"/><path d="M50 22 L76 22 L82 44 L44 44 Z" fill="${fill}" stroke="${stroke}"/><path d="M50 22 L76 22 L82 44 L44 44 Z" fill="${pat}" opacity=".55"/><ellipse cx="63" cy="46" rx="14" ry="2.5" fill="#ffe9a8" opacity=".8"/>`,
+  chair:`<rect x="30" y="20" width="40" height="34" rx="6" fill="${fill}" stroke="${stroke}"/><rect x="30" y="20" width="40" height="34" rx="6" fill="${pat}" opacity=".55"/><rect x="26" y="54" width="48" height="10" rx="4" fill="${fill}" stroke="${stroke}"/><path d="M32 64 L28 90 M68 64 L72 90" stroke="${fill}" stroke-width="4" stroke-linecap="round"/>`,
+  shelf:`<rect x="24" y="16" width="52" height="74" rx="2" fill="none" stroke="${fill}" stroke-width="4"/>${[34,52,70].map(y=>`<rect x="24" y="${y}" width="52" height="4" fill="${fill}"/><rect x="24" y="${y}" width="52" height="4" fill="${pat}" opacity=".55"/>`).join('')}<rect x="32" y="22" width="6" height="12" fill="#7fb7a0"/><rect x="40" y="25" width="5" height="9" fill="#d9a441"/><circle cx="64" cy="64" r="5" fill="#9aa59f"/>`}[p.type];
+  return `<svg viewBox="0 0 100 100" ${size?`width="${size}" height="${size}"`:''} aria-hidden="true"><defs><pattern id="wood" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 3 Q3 1 6 3" stroke="#7a5230" stroke-width=".8" fill="none"/></pattern><pattern id="fab" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r=".6" fill="rgba(0,0,0,.35)"/></pattern><linearGradient id="met" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></linearGradient></defs><ellipse cx="50" cy="92" rx="30" ry="3" fill="rgba(0,0,0,.12)"/>${shape}</svg>`;
+}
+function traits(){
+  const t=[];
+  for(const d of Object.keys(DIMS))for(const v of DIMS[d]){const f=d+':'+v,w=S.w[f]||0;if(w>.45||w<-.55)t.push({f,d,v,w});}
+  return t.sort((a,b)=>Math.abs(b.w)-Math.abs(a.w));
+}
+function logIt(s){S.log.unshift(s);}
+const V={
+start:()=>`<h2>Let's learn what you like</h2><p>About two minutes of tapping now saves you hours of browsing later. Everything it learns stays editable.</p>
+<div><p style="margin-bottom:8px">What do you shop for?</p><div class="chips">${['Home office','Clothing','Kitchen','Tech','Groceries'].map(c=>`<button class="chip" data-cat="${c}" aria-pressed="${S.cats.has(c)}">${c}</button>`).join('')}</div></div>
+<div><p style="margin-bottom:8px">Which sounds most like you?</p><div class="arch">${Object.entries(ARCH).map(([k,a])=>`<button data-arch="${k}" aria-pressed="${S.arch===k}"><b>${a.name}</b><span>${a.d}</span></button>`).join('')}</div></div>
+<div class="spacer"></div><button class="btn" data-go="round" ${S.arch?'':'disabled'}>Start: ${ROUNDS} quick picks</button>`,
+round:()=>{const [a,b]=S.pair;const c=S.chosen;return `<div class="progress"><i style="width:${S.round/ROUNDS*100}%"></i></div><div class="meta"><span>Pick ${S.round+1} of ${ROUNDS}</span><span>Agent confidence ${overall()}%</span></div>
+<h2>${c==null?'Which would you rather have?':'What made the difference?'}</h2>
+<div class="pair">${[a,b].map((p,i)=>`<button class="pick" data-pick="${i}" aria-pressed="${c===i}">${art(p)}<b>${esc(p.name)}</b><span>${LABEL[p.material]} · ${LABEL[p.color]}</span><span class="price">$${p.usd}</span></button>`).join('')}</div>
+${c==null?`<div class="row"><button class="btn ghost" data-skip="neither">Neither</button><button class="btn ghost" data-skip="either">Either is fine</button></div>`:
+`<p>Optional. One tap tells the agent which detail mattered.</p><div class="chips">${Object.keys(DIMS).filter(d=>a[d]!==b[d]).map(d=>`<button class="chip" data-reason="${d}" aria-pressed="${S.reasons.has(d)}">The ${DNAME[d].toLowerCase()}</button>`).join('')}</div><div class="spacer"></div><button class="btn" data-go="next">Next</button>`}`;},
+profile:()=>{const t=traits();return `<h2>Here's what I learned</h2><p>From ${S.log.length} signals. Learned traits only ever rank results. Set one to <b>Must have</b> to make it a hard rule.</p>
+<div class="list">${t.length?t.map(x=>`<div class="trait ${x.w<0?'avoid':''}"><b>${x.w<0?'Avoid':'Likes'} ${LABEL[x.v].toLowerCase()}</b><select data-kind="${x.f}" aria-label="Rule for ${LABEL[x.v]}">${['Prefer','Must have','Ignore'].map(k=>`<option ${(S.kind[x.f]||'Prefer')===k?'selected':''}>${k}</option>`).join('')}</select><div class="bar"><i style="width:${Math.min(100,Math.abs(x.w)/2*100)}%;${x.w<0?'background:var(--avoid)':''}"></i></div><small>${DNAME[x.d]} · ${S.stated[x.f]?'you said so':'inferred'} from ${S.n[x.f]||0} picks</small></div>`).join(''):'<p>No strong patterns yet. Try a few more picks.</p>'}</div>
+<div class="trait"><b>Sizes and memberships</b><small>Asked directly, never guessed: shirt M, Costco member, ships to US</small></div>
+<div class="spacer"></div><div class="row"><button class="btn ghost" data-go="more">3 more picks</button><button class="btn" data-go="ask">Find something</button></div>`;},
+ask:()=>`<h2>What do you need?</h2><input type="text" id="q" value="${esc(S.query)}" aria-label="What do you need">
+<p>The agent fills in what your profile already answers, then asks only what's missing.</p>
+<div class="why">Using: ${traits().filter(x=>S.kind[x.f]!=='Ignore').slice(0,3).map(x=>`<b>${x.w<0?'avoid ':''}${LABEL[x.v].toLowerCase()}</b>`).join(', ')||'no strong preferences yet'}</div>
+<div><p style="margin-bottom:8px">Budget for this one?</p><div class="chips">${[['60','Under $60'],['150','Under $150'],['999','No cap']].map(([v,l])=>`<button class="chip" data-budget="${v}" aria-pressed="${S.budget===v}">${l}</button>`).join('')}</div></div>
+<div class="spacer"></div><button class="btn" data-go="results" ${S.budget?'':'disabled'}>Send the agent</button>`,
+results:()=>`<h2>${S.results.length===1?'1 pick':S.results.length+' picks'} for you</h2><p>Searched about 40 listings. These fit your profile and your budget.</p>
+<div class="list">${S.results.map(r=>`<div class="result">${art(r.p,88)}<div><div class="tag">${r.tag}</div><b>${esc(r.p.name)}</b> <span class="price">$${r.p.usd}</span><ul>${r.why.map(w=>`<li>${w}</li>`).join('')}</ul><div class="row"><button data-fb="up" data-id="${r.p.id}">More like this</button><button data-fb="down" data-id="${r.p.id}">Not for me</button></div></div></div>`).join('')||'<p>Nothing passed your must-have rules within budget. Loosen a rule or raise the budget.</p>'}${S.results.length&&S.results.length<3?`<p>Only ${S.results.length} passed your must-have rules. The agent shows fewer picks rather than breaking a rule.</p>`:''}</div>
+<div class="row"><button class="btn ghost" data-go="profile">Profile</button><button class="btn ghost" data-go="restart">Restart</button></div>`
+};
+function rank(){
+  const cap=+S.budget,musts=Object.entries(S.kind).filter(([,k])=>k==='Must have').map(([f])=>f);
+  const ok=P.filter(p=>p.type==='lamp'&&p.usd<=cap&&musts.every(f=>{const [d,v]=f.split(':');return (S.w[f]||0)<0?p[d]!==v:p[d]===v;}));
+  const live=f=>S.kind[f]==='Ignore'?0:(S.w[f]||0);
+  const sc=p=>feats(p).reduce((s,f)=>s+live(f),0);
+  const sorted=ok.slice().sort((a,b)=>sc(b)-sc(a));
+  const out=[];const used=new Set();
+  const push=(p,tag)=>{if(!p||used.has(p.id))return;used.add(p.id);
+    const parts=feats(p).map(f=>({f,w:live(f)})).filter(x=>Math.abs(x.w)>.2).sort((a,b)=>b.w-a.w);
+    const why=parts.filter(x=>x.w>0).slice(0,2).map(x=>`${LABEL[x.f.split(':')[1]]}: you picked this ${S.n[x.f]||0}×`);
+    const neg=parts.filter(x=>x.w<0)[0];if(neg)why.push(`Trade-off: ${DNAME[neg.f.split(':')[0]].toLowerCase()} is ${LABEL[neg.f.split(':')[1]].toLowerCase()}`);
+    if(!why.length)why.push('Closest match within budget');
+    out.push({p,tag,why});};
+  push(sorted[0],'Best fit');
+  push(sorted.slice(0,4).filter(p=>!used.has(p.id)).sort((a,b)=>a.usd-b.usd)[0],'Best value');
+  push(sorted.find(p=>!used.has(p.id)&&sorted[0]&&p.style!==sorted[0].style),'Something different');
+  S.results=out;
+}
+function renderPanel(){
+  const t=traits();
+  document.getElementById('summary').textContent=S.log.length?`${S.log.length} signals, ${t.length} clear traits, ${overall()}% overall confidence.`:'Nothing yet. Pick a starting style to seed the model, then each tap updates these weights.';
+  document.getElementById('dims').innerHTML=Object.keys(DIMS).map(d=>`<div class="dim"><h4>${DNAME[d]}<span>${Math.round(conf(d)*100)}% sure</span></h4>${DIMS[d].map(v=>{const w=S.w[d+':'+v]||0,pct=Math.min(50,Math.abs(w)/2.5*50);return `<div class="w"><span>${LABEL[v]}</span><div class="track"><i style="left:${w<0?50-pct:50}%;width:${pct}%;background:${w<0?'var(--avoid)':'var(--green)'}"></i></div><span class="v">${Math.abs(w)<.05?'0.0':(w>0?'+':'')+w.toFixed(1)}</span></div>`;}).join('')}</div>`).join('');
+  document.getElementById('next').innerHTML=S.view==='round'?S.why:S.view==='results'?'Results rank by your learned weights. <b>Must have</b> rules filter first; <b>Ignore</b> zeroes a trait. Feedback on a pick updates the weights and re-ranks.':'The agent picks each next pair where its model is least certain, so it needs about 8 taps per category instead of a long form.';
+  document.getElementById('log').innerHTML=S.log.slice(0,12).map(l=>`<li>${l}</li>`).join('')||'<li>No signals yet</li>';
+}
+function render(){document.getElementById('screen').innerHTML=V[S.view]();renderPanel();}
+document.getElementById('screen').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.cat){S.cats.has(b.dataset.cat)?S.cats.delete(b.dataset.cat):S.cats.add(b.dataset.cat);}
+  else if(b.dataset.arch){S.arch=b.dataset.arch;S.w={};for(const [f,v] of Object.entries(ARCH[S.arch].w))S.w[f]=v;S.log=[`Starting style: ${ARCH[S.arch].name}`];}
+  else if(b.dataset.pick!=null&&S.chosen==null){S.chosen=+b.dataset.pick;const [w,l]=S.chosen?[S.pair[1],S.pair[0]]:S.pair;learn(w,l);logIt(`Chose ${w.name} over ${l.name}`);}
+  else if(b.dataset.reason){const d=b.dataset.reason,w=S.pair[S.chosen];if(!S.reasons.has(d)){S.reasons.add(d);add(d+':'+w[d],.6);S.stated[d+':'+w[d]]=true;logIt(`Said: the ${DNAME[d].toLowerCase()} (${LABEL[w[d]]})`);}}
+  else if(b.dataset.skip){const [a,c]=S.pair;if(b.dataset.skip==='neither'){for(const p of [a,c])for(const f of feats(p))add(f,-.25);logIt(`Rejected both: ${a.name}, ${c.name}`);}else{for(const d of Object.keys(DIMS))if(a[d]!==c[d]){for(const v of [a[d],c[d]]){const f=d+':'+v;S.w[f]=(S.w[f]||0)*.6;}S.n[d+':'+a[d]]=(S.n[d+':'+a[d]]||0)+1;}logIt('Either is fine: lowered those differences');}advance();return;}
+  else if(b.dataset.budget){S.budget=b.dataset.budget;}
+  else if(b.dataset.fb){const p=P[+b.dataset.id],up=b.dataset.fb==='up';for(const f of feats(p))add(f,up?.35:-.35);logIt(`${up?'More like':'Not for me'}: ${p.name}`);rank();}
+  else if(b.dataset.go){const g=b.dataset.go;
+    if(g==='round'){S.round=0;S.pair=choosePair();S.view='round';}
+    else if(g==='next'){advance();return;}
+    else if(g==='more'){S.round=ROUNDS-3;S.pair=choosePair();S.chosen=null;S.reasons=new Set();S.view=S.pair?'round':'profile';}
+    else if(g==='ask'){S.budget=S.budget||((S.w['price:budget']||0)>.4?'60':'150');S.view='ask';}
+    else if(g==='results'){const q=document.getElementById('q');if(q)S.query=q.value.trim().slice(0,120)||S.query;rank();logIt(`Asked for: ${S.query}`);S.view='results';}
+    else if(g==='profile'){S.view='profile';}
+    else if(g==='restart'){reset();return;}
+  }
+  render();
+});
+document.getElementById('screen').addEventListener('change',e=>{const s=e.target.closest('select[data-kind]');if(!s)return;S.kind[s.dataset.kind]=s.value;logIt(`Set ${LABEL[s.dataset.kind.split(':')[1]]} to ${s.value}`);renderPanel();});
+function advance(){S.round++;S.chosen=null;S.reasons=new Set();if(S.round>=ROUNDS){S.view='profile';}else{S.pair=choosePair();if(!S.pair)S.view='profile';}render();}
+reset();
+}
+</script>
