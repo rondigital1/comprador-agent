@@ -1,5 +1,10 @@
 import { hasMembership } from "@casero/core";
-import { CircleAlertIcon, LoaderCircleIcon, SearchXIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  LoaderCircleIcon,
+  SearchXIcon,
+  ShieldAlertIcon,
+} from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +13,9 @@ import type { ShoppingListItem } from "@/data/shopping-list";
 
 import { DealOption } from "./deal-option";
 import { ItemButtons, WatchControl } from "./item-controls";
+
+/** Options shown before "Show more". */
+const SHOWN_OPTIONS = 4;
 
 const formatDate = (date: Date) =>
   new Intl.DateTimeFormat("en-US", {
@@ -80,19 +88,55 @@ export function ShoppingItemRow({
             </Alert>
           ) : null}
 
+          {item.deals.length > 0 &&
+          item.deals.every((deal) => deal.trust === "UNVERIFIED") ? (
+            <Alert className="mt-5">
+              <ShieldAlertIcon aria-hidden="true" />
+              <AlertTitle>No seller Casero can vouch for yet</AlertTitle>
+              <AlertDescription>
+                These stores passed price and listing checks but aren&apos;t
+                established retailers. Check the store&apos;s reviews and return
+                policy before buying.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           {item.deals.length > 0 ? (
             <div className="mt-4 divide-y">
-              {item.deals.map((deal, index) => (
+              {item.deals.slice(0, SHOWN_OPTIONS).map((deal, index) => (
                 <DealOption
                   key={deal.id}
                   deal={deal}
-                  best={index === 0}
+                  best={index === 0 && deal.trust !== "UNVERIFIED"}
                   membershipHeld={hasMembership(
                     deal.membershipProgram,
                     memberships,
                   )}
                 />
               ))}
+              {item.deals.length > SHOWN_OPTIONS ? (
+                <details className="group/more">
+                  <summary className="cursor-pointer py-3 text-sm font-medium text-primary underline-offset-4 hover:underline">
+                    Show {item.deals.length - SHOWN_OPTIONS} more{" "}
+                    {item.deals.length - SHOWN_OPTIONS === 1
+                      ? "option"
+                      : "options"}
+                  </summary>
+                  <div className="divide-y">
+                    {item.deals.slice(SHOWN_OPTIONS).map((deal) => (
+                      <DealOption
+                        key={deal.id}
+                        deal={deal}
+                        best={false}
+                        membershipHeld={hasMembership(
+                          deal.membershipProgram,
+                          memberships,
+                        )}
+                      />
+                    ))}
+                  </div>
+                </details>
+              ) : null}
             </div>
           ) : !researchActive && !item.lastError ? (
             <div className="mt-5 flex items-start gap-3 text-sm text-muted-foreground">

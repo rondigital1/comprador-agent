@@ -27,6 +27,20 @@ enum JobType {
   GMAIL_DISCONNECT
   DEAL_DEEP_ANALYSIS
   SHOPPING_INTENT_RESEARCH
+  SHOPPING_PRICE_REFRESH
+}
+
+enum ListingTrust {
+  TRUSTED
+  STANDARD
+  UNVERIFIED
+}
+
+enum PriceVerification {
+  SOURCE_API
+  MERCHANT_PAGE
+  INDICATIVE
+  MODEL_READ
 }
 
 enum JobStatus {
@@ -395,6 +409,9 @@ model ShoppingIntent {
   lastError          String?
   /// Resolved preferences used by the latest research run, for explanations.
   preferenceSnapshot Json?
+  /// Per-source results of the latest research run (SourceReport[] + stats).
+  sourceReport       Json?
+  lastPriceRefreshAt DateTime?
   user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   matches            OfferMatch[]
   deals              ShoppingDeal[]
@@ -428,6 +445,24 @@ model ShoppingDeal {
   preferenceReasons  String[]                 @default([])
   feedback           ShoppingDealFeedback?
   feedbackAt         DateTime?
+  /// Adapter id (shopify_catalog, ebay, bestbuy, web_search, ...).
+  source             String                   @default("web_search")
+  /// Id the source accepts for price refresh (variant GID, eBay item, SKU).
+  sourceListingId    String?
+  sellerDomain       String?
+  sellerKind         String?
+  imageUrl           String?
+  condition          String                   @default("unknown")
+  trust              ListingTrust             @default(UNVERIFIED)
+  trustReasons       String[]                 @default([])
+  priceVerification  PriceVerification        @default(MODEL_READ)
+  priceCheckedAt     DateTime?
+  /// After this, the price must be re-checked before it is shown as current.
+  priceExpiresAt     DateTime?
+  ratingValue        Float?
+  ratingCount        Int?
+  /// Same product from other sellers: OtherOffer[].
+  otherOffers        Json?
   active             Boolean                  @default(true)
   observedAt         DateTime
   intent             ShoppingIntent           @relation(fields: [intentId], references: [id], onDelete: Cascade)
@@ -437,6 +472,7 @@ model ShoppingDeal {
 
   @@unique([intentId, url])
   @@index([intentId, active, score])
+  @@index([active, priceExpiresAt])
 }
 
 model OfferMatch {
@@ -479,6 +515,8 @@ model ShopperProfile {
   avoidBrands         String[] @default([])
   country             String   @default("US")
   region              String?
+  /// Optional; used only to check delivery to the shopper.
+  postalCode          String?
   requiresFreeReturns Boolean  @default(false)
   user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt           DateTime @default(now())

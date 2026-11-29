@@ -125,6 +125,9 @@ importers:
       "@casero/gmail":
         specifier: workspace:*
         version: link:../../packages/gmail
+      "@casero/sources":
+        specifier: workspace:*
+        version: link:../../packages/sources
       dotenv:
         specifier: 17.4.2
         version: 17.4.2
@@ -147,6 +150,9 @@ importers:
       "@casero/core":
         specifier: workspace:*
         version: link:../core
+      "@casero/sources":
+        specifier: workspace:*
+        version: link:../sources
       "@langchain/core":
         specifier: 1.2.4
         version: 1.2.4(openai@7.2.0(zod@4.4.3))
@@ -226,6 +232,22 @@ importers:
       "@types/html-to-text":
         specifier: 9.0.4
         version: 9.0.4
+      "@types/node":
+        specifier: 24.10.1
+        version: 24.10.1
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
+  packages/sources:
+    dependencies:
+      "@casero/core":
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: 4.4.3
+        version: 4.4.3
+    devDependencies:
       "@types/node":
         specifier: 24.10.1
         version: 24.10.1

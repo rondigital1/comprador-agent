@@ -42,14 +42,18 @@ export type ShoppingResearchResult = z.infer<
 
 export type ShoppingDealCandidate = z.infer<typeof ShoppingDealCandidateSchema>;
 
-export type RankedShoppingDeal = ShoppingDealCandidate & {
+export type RankedShoppingDeal<
+  T extends ShoppingDealCandidate = ShoppingDealCandidate,
+> = T & {
   preferenceFit: number | null;
   preferenceReasons: string[];
   membershipUsable: boolean;
 };
 
-export type RankedShoppingDeals = {
-  ranked: RankedShoppingDeal[];
+export type RankedShoppingDeals<
+  T extends ShoppingDealCandidate = ShoppingDealCandidate,
+> = {
+  ranked: RankedShoppingDeal<T>[];
   rejected: Array<{ title: string; url: string; violations: string[] }>;
 };
 
@@ -60,13 +64,13 @@ export type RankedShoppingDeals = {
  * 3. research score blended with preference fit (see shoppingRankScore);
  * 4. lower price breaks ties.
  */
-export function rankShoppingDeals(
-  deals: ReadonlyArray<ShoppingDealCandidate>,
+export function rankShoppingDeals<T extends ShoppingDealCandidate>(
+  deals: ReadonlyArray<T>,
   preferences: ResolvedPreferences | null,
-): RankedShoppingDeals {
+): RankedShoppingDeals<T> {
   const facts = preferences?.facts;
-  const rejected: RankedShoppingDeals["rejected"] = [];
-  const ranked: RankedShoppingDeal[] = [];
+  const rejected: RankedShoppingDeals<T>["rejected"] = [];
+  const ranked: RankedShoppingDeal<T>[] = [];
 
   for (const deal of deals) {
     const fit = preferences

@@ -62,6 +62,7 @@ type ProfileRow = {
   avoidBrands: string[];
   country: string;
   region: string | null;
+  postalCode: string | null;
   requiresFreeReturns: boolean;
 };
 
@@ -75,6 +76,7 @@ export function shopperFactsFromRow(row: ProfileRow | null): ShopperFacts {
     avoidBrands: row.avoidBrands,
     country: row.country,
     region: row.region,
+    postalCode: row.postalCode,
     requiresFreeReturns: row.requiresFreeReturns,
   });
   return parsed.success ? parsed.data : EMPTY_SHOPPER_FACTS;
@@ -137,6 +139,7 @@ export async function saveShopperFacts(
     avoidBrands: facts.avoidBrands,
     country: facts.country,
     region: facts.region,
+    postalCode: facts.postalCode,
     requiresFreeReturns: facts.requiresFreeReturns,
   };
   await db.shopperProfile.upsert({

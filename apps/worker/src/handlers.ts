@@ -16,10 +16,15 @@ import {
   ConnectionJobPayload,
   DealResearchJobPayload,
   MessageJobPayload,
+  ShoppingPriceRefreshJobPayload,
   ShoppingResearchJobPayload,
 } from "./job-payloads";
 import { processGmailMessage } from "./process-message";
-import { runShoppingResearch } from "./shopping-research";
+import {
+  retireExpiredCatalogData,
+  runPriceRefresh,
+  runShoppingResearch,
+} from "./shopping-research";
 
 async function disconnectGmail(connectionId: string) {
   const connection = await prisma.gmailConnection.findUnique({
@@ -72,6 +77,11 @@ export async function handleJob(job: OutboxJob): Promise<void> {
   if (job.type === JobType.SHOPPING_INTENT_RESEARCH) {
     return runShoppingResearch(
       ShoppingResearchJobPayload.parse(job.payload).intentId,
+    );
+  }
+  if (job.type === JobType.SHOPPING_PRICE_REFRESH) {
+    return runPriceRefresh(
+      ShoppingPriceRefreshJobPayload.parse(job.payload).intentId,
     );
   }
 
@@ -149,6 +159,9 @@ export async function scheduleGmailWork() {
 
 export async function scheduleShoppingResearch() {
   const now = new Date();
+  const retired = await retireExpiredCatalogData(now);
+  if (retired > 0)
+    console.info(`[worker] retired ${retired} expired catalog options`);
   const dueIntents = await prisma.shoppingIntent.findMany({
     where: {
       active: true,

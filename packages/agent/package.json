@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@casero/core": "workspace:*",
+    "@casero/sources": "workspace:*",
     "@langchain/core": "1.2.4",
     "@langchain/langgraph": "1.4.8",
     "openai": "7.2.0",

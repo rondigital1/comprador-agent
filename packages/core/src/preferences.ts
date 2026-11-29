@@ -273,6 +273,12 @@ export const ShopperFactsSchema = z.object({
   avoidBrands: listOfNames,
   country: z.string().regex(/^[A-Z]{2}$/),
   region: z.string().trim().max(60).nullable(),
+  /** Used only to check delivery; never sent to a model. */
+  postalCode: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9 -]{1,8}[A-Za-z0-9]$/)
+    .nullable(),
   requiresFreeReturns: z.boolean(),
 });
 export type ShopperFacts = z.infer<typeof ShopperFactsSchema>;
@@ -284,6 +290,7 @@ export const EMPTY_SHOPPER_FACTS: ShopperFacts = {
   avoidBrands: [],
   country: "US",
   region: null,
+  postalCode: null,
   requiresFreeReturns: false,
 };
 

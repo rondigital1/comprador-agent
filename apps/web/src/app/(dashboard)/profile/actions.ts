@@ -32,6 +32,7 @@ const SUBMITTED_FIELDS = [
   "avoidBrands",
   "country",
   "region",
+  "postalCode",
   "requiresFreeReturns",
 ] as const;
 

@@ -28,6 +28,10 @@ export const workerEnv = {
   get openAiApiKey() {
     return requireEnv("OPENAI_API_KEY");
   },
+  /** Product research degrades gracefully without a model key. */
+  get optionalOpenAiApiKey() {
+    return process.env.OPENAI_API_KEY || null;
+  },
   get pubSubTopic() {
     return process.env.GMAIL_PUBSUB_TOPIC || null;
   },

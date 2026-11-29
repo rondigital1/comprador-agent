@@ -9,7 +9,8 @@ export type ProfileFormField =
   | "preferBrands"
   | "avoidBrands"
   | "country"
-  | "region";
+  | "region"
+  | "postalCode";
 
 export type ProfileFormResult =
   | { success: true; facts: ShopperFacts }
@@ -48,6 +49,7 @@ const FIELD_FOR_PATH: Record<string, ProfileFormField> = {
   avoidBrands: "avoidBrands",
   country: "country",
   region: "region",
+  postalCode: "postalCode",
 };
 
 const FRIENDLY: Partial<Record<ProfileFormField, string>> = {
@@ -59,6 +61,7 @@ const FRIENDLY: Partial<Record<ProfileFormField, string>> = {
   avoidBrands: "Up to 30 brands, each under 60 characters.",
   country: "Use a two-letter country code such as US.",
   region: "Keep the region under 60 characters.",
+  postalCode: "Enter a ZIP or postal code like 94110.",
 };
 
 export function parseProfileForm(form: FormLike): ProfileFormResult {
@@ -76,6 +79,7 @@ export function parseProfileForm(form: FormLike): ProfileFormResult {
     avoidBrands: splitList(text(form, "avoidBrands")),
     country: text(form, "country").toUpperCase() || "US",
     region: region === "" ? null : region,
+    postalCode: text(form, "postalCode").toUpperCase() || null,
     requiresFreeReturns: form.get("requiresFreeReturns") === "on",
   };
 

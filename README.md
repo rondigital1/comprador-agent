@@ -48,6 +48,7 @@ apps/
 packages/
   agent/        LangGraph deal pipeline and OpenAI structured extraction
   core/         Promotion schema, local filter, deterministic scoring
+  sources/      Product source adapters, listing quality, price refresh
   database/     Prisma schema, migration, and PostgreSQL client
   gmail/        OAuth, encrypted tokens, Gmail API, message normalization
 docs/           Product, architecture, validation, and implementation notes
@@ -183,6 +184,10 @@ Implemented in the scaffold:
   Profile page; taste learned from More like this / Not for me / Bought it on
   shopping-list options; Prefer / Must have / Ignore rules; deterministic
   preference fit and ranking used by research;
+- multi-source product research (Shopify Global Catalog, eBay, Best Buy, web
+  search) filtered to the shopper's location, with seller-trust tiers,
+  junk-listing rejection, merchant-page price confirmation, cross-seller
+  grouping, and prices re-checked when they expire;
 - disconnect/revoke/delete job path;
 - focused unit tests.
 
@@ -190,8 +195,7 @@ Next implementation slice:
 
 1. run the first real Gmail connection with local credentials;
 2. inspect 20–50 real Promotions messages and fix parsing/classification gaps;
-3. verify option prices, stock, and images from product-page structured data
-   (see [search gaps](docs/search-capability-gaps.md));
+3. add eBay/Best Buy credentials and a hosted UCP agent profile;
 4. match email promotions to shopping-list items (`OfferMatch`), then the
    this-or-that taste calibration screen;
 5. introduce eval fixtures from redacted owner-approved messages;
@@ -206,6 +210,7 @@ Next implementation slice:
 - [Implementation plan](docs/implementation-plan.md)
 - [Work breakdown](docs/work-breakdown.md)
 - [Trust and quality plan](docs/trust-and-quality.md)
+- [Product sources, listing quality, and price freshness](docs/product-sources.md)
 - [Search and retrieval gaps](docs/search-capability-gaps.md)
 - [Preference profile design](docs/preference-profile-design.md) and
   [clickable prototype](docs/prototypes/taste-calibration.html)

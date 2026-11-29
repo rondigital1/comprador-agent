@@ -1,118 +1,162 @@
 /**
- * Worker persistence against a real PostgreSQL; the model call is mocked.
+ * Worker persistence against a real PostgreSQL. Network sources and models
+ * are replaced by a fake source; ranking, filtering and storage are real.
  * Opt in with CASERO_DB_TESTS=1.
  */
-import { EMPTY_SHOPPER_FACTS, type ResolvedPreferences } from "@casero/core";
+import { EMPTY_SHOPPER_FACTS } from "@casero/core";
 import { prisma } from "@casero/database";
 import { saveShopperFacts } from "@casero/database/preferences";
+import type { SourceListing, SourceSearchRequest } from "@casero/sources";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 const enabled = process.env.CASERO_DB_TESTS === "1";
 const RUN = `wtest-${Date.now()}`;
-const seenPreferences: Array<ResolvedPreferences | null> = [];
+const searches: SourceSearchRequest[] = [];
+let refreshPrice = 17_500;
 
-vi.mock("./env", () => ({ workerEnv: { openAiApiKey: "test-key" } }));
-vi.mock("@casero/agent", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@casero/agent")>();
-  const attributes = {
-    category: "furniture" as const,
-    style: "scandinavian" as const,
-    material: "solid_wood" as const,
-    colorFamily: "natural_wood" as const,
-    fit: null,
-    priceTier: "mid" as const,
-    brand: "Nordlys",
-  };
-  const deal = {
-    merchantName: "Shop",
-    title: "Oak chair",
-    priceMinor: 19_900,
-    listPriceMinor: null,
-    shippingCostMinor: 0,
-    currency: "USD",
-    url: "https://shop.example/oak",
-    sourceTitle: "Shop",
-    membershipRequired: false,
-    membershipProgram: null,
-    availability: "IN_STOCK" as const,
-    matchQuality: "EXACT" as const,
-    score: 82,
-    rationale: "Exact match in stock.",
-    attributes,
+const listing = (overrides: Partial<SourceListing>): SourceListing => ({
+  source: "fake",
+  sourceListingId: "chair-1",
+  title: "Oak Desk Chair",
+  brand: "Nordlys",
+  description: null,
+  url: "https://shop.example.com/oak",
+  imageUrl: "https://cdn.example.com/oak.jpg",
+  price: { amountMinor: 19_900, currency: "USD" },
+  listPrice: null,
+  shipping: { amountMinor: 0, currency: "USD" },
+  availability: "IN_STOCK",
+  condition: "new",
+  seller: {
+    name: "Nordlys",
+    domain: "nordlys.com",
+    kind: "external_store",
+    ratingValue: null,
+    ratingCount: null,
+    feedbackPercent: null,
+    feedbackScore: null,
+    topRated: false,
+  },
+  shipsTo: "yes",
+  identifiers: { gtin: null, mpn: null, productGroup: null },
+  priceVerification: "SOURCE_API",
+  observedAt: new Date(),
+  priceTtlSeconds: 600,
+  ...overrides,
+});
+
+vi.mock("./env", () => ({ workerEnv: { optionalOpenAiApiKey: null } }));
+vi.mock("@casero/sources", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@casero/sources")>();
+  const fake = {
+    id: "fake",
+    label: "Fake Catalog",
+    supports: () => true,
+    search: async (request: SourceSearchRequest) => {
+      searches.push(request);
+      return [
+        listing({}),
+        listing({
+          sourceListingId: "avoid-1",
+          url: "https://shop.example.com/avoid",
+          title: "Oak Desk Chair by Avoided Co",
+          brand: "Avoided Co",
+        }),
+        listing({
+          sourceListingId: "lamp-1",
+          url: "https://shop.example.com/lamp",
+          title: "Brass Floor Lamp",
+        }),
+      ];
+    },
+    refresh: async (ids: string[]) =>
+      new Map(
+        ids.map((id) => [
+          id,
+          listing({ price: { amountMinor: refreshPrice, currency: "USD" } }),
+        ]),
+      ),
   };
   return {
     ...actual,
-    researchShoppingIntent: vi.fn(async ({ preferences }) => {
-      seenPreferences.push(preferences ?? null);
-      const sources = [
-        { title: "shop", url: deal.url },
-        { title: "shop", url: "https://shop.example/avoid" },
-      ];
-      return {
-        model: "mock",
-        webSources: sources,
-        result: actual.groundShoppingResearch(
-          {
-            summary: "One option fits.",
-            category: "furniture",
-            deals: [
-              deal,
-              {
-                ...deal,
-                url: "https://shop.example/avoid",
-                attributes: { ...attributes, brand: "Avoided Co" },
-              },
-            ],
-          },
-          sources,
-          preferences ?? null,
-        ),
-      };
+    createSourceRegistry: () => ({ adapters: [fake], config: [] }),
+    createPageVerifier: () => async () => ({
+      status: "error" as const,
+      reason: "offline",
     }),
   };
 });
 
-describe.skipIf(!enabled)("runShoppingResearch persistence", () => {
+describe.skipIf(!enabled)("worker shopping research (PostgreSQL)", () => {
   afterAll(async () => {
     if (!enabled) return;
     await prisma.user.deleteMany({ where: { email: { startsWith: RUN } } });
     await prisma.$disconnect();
   });
 
-  it("passes the profile to research and stores fit, attributes, and snapshot", async () => {
-    const { runShoppingResearch } = await import("./shopping-research");
+  it("searches with the shopper's location, filters, ranks, and stores provenance", async () => {
+    const { runShoppingResearch, runPriceRefresh } =
+      await import("./shopping-research");
     const user = await prisma.user.create({
       data: { email: `${RUN}@example.test` },
     });
     await saveShopperFacts(prisma, user.id, {
       ...EMPTY_SHOPPER_FACTS,
+      region: "California",
+      postalCode: "94110",
       avoidBrands: ["Avoided Co"],
-      preferBrands: ["Nordlys"],
     });
     const intent = await prisma.shoppingIntent.create({
-      data: { userId: user.id, name: "Chair", query: "oak chair" },
+      data: {
+        userId: user.id,
+        name: "Desk chair",
+        query: "oak desk chair",
+        currency: "USD",
+      },
     });
 
     await runShoppingResearch(intent.id);
 
-    expect(seenPreferences.at(-1)?.facts.avoidBrands).toEqual(["Avoided Co"]);
+    expect(searches.at(-1)?.location).toEqual({
+      country: "US",
+      regionCode: "CA",
+      postalCode: "94110",
+    });
     const stored = await prisma.shoppingIntent.findUniqueOrThrow({
       where: { id: intent.id },
-      include: { deals: true },
+      include: { deals: { where: { active: true } } },
     });
     expect(stored.researchStatus).toBe("COMPLETED");
-    expect(stored.category).toBe("furniture");
-    expect(stored.preferenceSnapshot).toMatchObject({
-      usedProfile: true,
-      group: "HOME",
-      rejectedCount: 1,
-    });
+    expect(stored.researchSummary).toContain("Checked Fake Catalog (3).");
+    // Lamp is irrelevant (heuristic classifier); Avoided Co breaks a rule.
     expect(stored.deals).toHaveLength(1);
-    expect(stored.deals[0]).toMatchObject({
-      url: "https://shop.example/oak",
-      preferenceReasons: ["Matches your taste: Nordlys"],
-      attributes: expect.objectContaining({ brand: "Nordlys" }),
+    const [deal] = stored.deals;
+    expect(deal).toMatchObject({
+      source: "fake",
+      sourceListingId: "chair-1",
+      trust: "TRUSTED",
+      trustReasons: ["Official brand store"],
+      priceVerification: "SOURCE_API",
+      imageUrl: "https://cdn.example.com/oak.jpg",
+      sellerDomain: "nordlys.com",
     });
-    expect(stored.deals[0]?.preferenceFit).toBeGreaterThan(50);
+    expect(deal!.priceExpiresAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(stored.sourceReport).toMatchObject({
+      reports: [{ source: "fake", status: "ok", count: 3 }],
+      stats: { irrelevant: 1, rejected: { "Breaks your rules": 1 } },
+    });
+
+    // Prices that expired are re-checked through the source.
+    await prisma.shoppingDeal.update({
+      where: { id: deal!.id },
+      data: { priceExpiresAt: new Date(Date.now() - 1_000) },
+    });
+    refreshPrice = 16_900;
+    await runPriceRefresh(intent.id);
+    const refreshed = await prisma.shoppingDeal.findUniqueOrThrow({
+      where: { id: deal!.id },
+    });
+    expect(refreshed.priceMinor).toBe(16_900);
+    expect(refreshed.priceExpiresAt!.getTime()).toBeGreaterThan(Date.now());
   });
 });

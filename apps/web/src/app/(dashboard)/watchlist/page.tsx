@@ -23,8 +23,10 @@ export const metadata: Metadata = {
 export default async function ShoppingListPage() {
   const userId = await requireUserId();
   const { items, memberships } = await getShoppingList(userId);
-  const activeResearch = items.some((item) =>
-    ["PENDING", "RUNNING"].includes(item.researchStatus),
+  const activeResearch = items.some(
+    (item) =>
+      ["PENDING", "RUNNING"].includes(item.researchStatus) ||
+      item.pricesRefreshing,
   );
   const watched = items.filter((item) => item.watchEnabled).length;
   const withDeals = items.filter((item) => item.deals.length > 0).length;

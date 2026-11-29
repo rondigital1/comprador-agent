@@ -32,6 +32,21 @@ kitchen, bedding and bath, home office, home improvement) and **personal**
 (clothing, shoes, accessories, personal care). FitoutAgent integration and
 order-history import are deferred.
 
+## Progress (2026-11-29)
+
+| Gap                      | Status                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| G1 user context          | Done: preference profile, memberships, sizes, region, ZIP                                                     |
+| G2 verified prices       | Done: catalog APIs, merchant-page JSON-LD confirmation, 10-minute price expiry and refresh                    |
+| G3 more sources          | Done for Shopify Global Catalog (live), eBay and Best Buy (key-enabled), web search; pluggable adapters       |
+| G4 product identity      | Partly: same product grouped across sellers (GTIN, model, catalog id, title); no persistent product table yet |
+| G6 deterministic ranking | Done: match, price vs comparables, seller trust, stock, verification; model only classifies                   |
+| G9 images                | Done: listing images, shown as returned                                                                       |
+| G11 location             | Done: country, region and ZIP sent to sources                                                                 |
+| G5, G7, G8, G10, G12     | Open                                                                                                          |
+
+See [product-sources.md](product-sources.md) for the implemented design.
+
 ## 2. What exists today
 
 | Step         | Implementation                                                                                     | File                                                |

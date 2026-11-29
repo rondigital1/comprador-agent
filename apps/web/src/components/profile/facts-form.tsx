@@ -173,7 +173,7 @@ export function FactsForm({ facts }: { facts: ShopperFacts }) {
 
       <FieldSet>
         <FieldLegend>Delivery and returns</FieldLegend>
-        <FieldGroup className="grid gap-4 sm:grid-cols-[8rem_minmax(0,1fr)]">
+        <FieldGroup className="grid gap-4 sm:grid-cols-[6rem_minmax(0,1fr)_9rem]">
           <Field data-invalid={invalid("country")}>
             <FieldLabel htmlFor="profile-country">Country</FieldLabel>
             <Input
@@ -198,6 +198,20 @@ export function FactsForm({ facts }: { facts: ShopperFacts }) {
               Coarse region only. Your address stays at checkout.
             </FieldDescription>
             <FieldError errors={errorFor("region")} />
+          </Field>
+          <Field data-invalid={invalid("postalCode")}>
+            <FieldLabel htmlFor="profile-postal">ZIP code</FieldLabel>
+            <Input
+              id="profile-postal"
+              name="postalCode"
+              placeholder="94110"
+              autoComplete="postal-code"
+              maxLength={10}
+              defaultValue={initial("postalCode", facts.postalCode)}
+              aria-invalid={invalid("postalCode") || undefined}
+            />
+            <FieldDescription>Optional. Checks delivery only.</FieldDescription>
+            <FieldError errors={errorFor("postalCode")} />
           </Field>
         </FieldGroup>
         <Field orientation="horizontal">

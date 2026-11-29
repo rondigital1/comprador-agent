@@ -19,6 +19,7 @@ describe("parseProfileForm", () => {
         avoidBrands: "",
         country: "us",
         region: "California",
+        postalCode: "94110",
         requiresFreeReturns: "on",
       }),
     );
@@ -31,6 +32,7 @@ describe("parseProfileForm", () => {
         avoidBrands: [],
         country: "US",
         region: "California",
+        postalCode: "94110",
         requiresFreeReturns: true,
       },
     });
@@ -49,12 +51,19 @@ describe("parseProfileForm", () => {
 
   it("reports friendly field errors", () => {
     const result = parseProfileForm(
-      form({ top: "XM", shoeUs: "10.3", waistInches: "abc", country: "USA" }),
+      form({
+        top: "XM",
+        shoeUs: "10.3",
+        waistInches: "abc",
+        country: "USA",
+        postalCode: "<script>",
+      }),
     );
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(Object.keys(result.errors).sort()).toEqual([
       "country",
+      "postalCode",
       "shoeUs",
       "top",
       "waistInches",
