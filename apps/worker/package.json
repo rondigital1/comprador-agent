@@ -13,6 +13,7 @@
     "@casero/core": "workspace:*",
     "@casero/database": "workspace:*",
     "@casero/gmail": "workspace:*",
+    "@casero/sources": "workspace:*",
     "dotenv": "17.4.2",
     "zod": "4.4.3"
   },

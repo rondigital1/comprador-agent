@@ -15,3 +15,5 @@ export const DealResearchJobPayload = z.object({
 export const ShoppingResearchJobPayload = z.object({
   intentId: z.string().min(1),
 });
+
+export const ShoppingPriceRefreshJobPayload = ShoppingResearchJobPayload;

@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/client.ts",
-    "./generated": "./src/generated/prisma/client.ts"
+    "./generated": "./src/generated/prisma/client.ts",
+    "./preferences": "./src/preferences.ts"
   },
   "scripts": {
     "db:generate": "prisma generate",
@@ -13,9 +14,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@casero/core": "workspace:*",
     "@prisma/adapter-pg": "7.9.1",
     "@prisma/client": "7.9.1",
-    "pg": "8.22.0"
+    "pg": "8.22.0",
+    "zod": "4.4.3"
   },
   "devDependencies": {
     "@types/node": "24.10.1",

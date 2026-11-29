@@ -1,7 +1,9 @@
 "use server";
 
+import { PREFERENCE_ATTRIBUTES } from "@casero/core";
 import { prisma, type Prisma } from "@casero/database";
 import { JobType } from "@casero/database/generated";
+import { recordDealFeedback } from "@casero/database/preferences";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -155,4 +157,27 @@ export async function archiveShoppingItem(intentId: string) {
     data: { active: false, watchEnabled: false, nextCheckAt: null },
   });
   revalidatePath("/watchlist");
+}
+
+const feedbackInput = z.object({
+  dealId: z.string().min(1).max(64),
+  feedback: z.enum(["MORE_LIKE_THIS", "NOT_FOR_ME", "PURCHASED"]).nullable(),
+  reasons: z.array(z.enum(PREFERENCE_ATTRIBUTES)).max(6),
+});
+
+/**
+ * Records "More like this", "Not for me", or "Bought it" on one option (or
+ * clears it with null). Only the owner of the option's item can do this.
+ */
+export async function setDealFeedback(
+  dealId: string,
+  feedback: string | null,
+  reasons: string[] = [],
+): Promise<{ learned: boolean }> {
+  const userId = await requireUserId();
+  const input = feedbackInput.parse({ dealId, feedback, reasons });
+  const result = await recordDealFeedback(prisma, { userId, ...input });
+  revalidatePath("/watchlist");
+  revalidatePath("/profile");
+  return result;
 }

@@ -4,6 +4,7 @@ import {
   ListChecksIcon,
   SettingsIcon,
   SparklesIcon,
+  UserRoundIcon,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -16,6 +17,7 @@ const navItems = [
   { href: "/today", label: "Today", icon: LayoutDashboardIcon },
   { href: "/deals", label: "Deals", icon: SparklesIcon },
   { href: "/watchlist", label: "Shopping list", icon: ListChecksIcon },
+  { href: "/profile", label: "Profile", icon: UserRoundIcon },
   { href: "/settings/integrations", label: "Integrations", icon: SettingsIcon },
 ];
 
@@ -101,7 +103,7 @@ export function AppShell({
             aria-label="Mobile primary"
             className="ml-auto flex items-center gap-1"
           >
-            {navItems.slice(0, 3).map(({ href, label, icon: Icon }) => (
+            {navItems.slice(0, 4).map(({ href, label, icon: Icon }) => (
               <Button key={href} variant="ghost" size="icon" asChild>
                 <Link href={href} aria-label={label}>
                   <Icon />
