@@ -254,7 +254,7 @@ describe("junk-listing rules found in live catalog data", () => {
         listing({
           sellerOverrides: {
             kind: "shopify_merchant",
-            domain: "a0pwgm-dz.myshopify.com",
+            domain: "x7kq2p-ab.myshopify.com",
           },
         }),
         listing({
