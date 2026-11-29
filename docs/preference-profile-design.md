@@ -25,11 +25,11 @@ the profile keeps improving from normal use without further setup.
 
 ## 2. Why this-or-that over the alternatives
 
-| Option                      | Effort per signal | Information per signal                                  | Main risk                                     | Verdict                                                  |
-| --------------------------- | ----------------- | ------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------- |
-| **A. Swipe like/dislike**   | Lowest            | Low: absolute ratings are noisy and say nothing of trade-offs | Fatigue; "like everything" bias               | Use only as a quick reaction grid for visual categories |
-| **B. This-or-that (adaptive)** | Low            | High: comparisons are more reliable and reveal trade-offs | Needs normalized product attributes           | **Recommended core**                                     |
-| **C. Chat / questionnaire** | High              | High when the user can say it, but most can't put taste into words | Slow, abandoned, vague answers                | Fallback for "anything else?" and per-request briefs     |
+| Option                         | Effort per signal | Information per signal                                             | Main risk                           | Verdict                                                 |
+| ------------------------------ | ----------------- | ------------------------------------------------------------------ | ----------------------------------- | ------------------------------------------------------- |
+| **A. Swipe like/dislike**      | Lowest            | Low: absolute ratings are noisy and say nothing of trade-offs      | Fatigue; "like everything" bias     | Use only as a quick reaction grid for visual categories |
+| **B. This-or-that (adaptive)** | Low               | High: comparisons are more reliable and reveal trade-offs          | Needs normalized product attributes | **Recommended core**                                    |
+| **C. Chat / questionnaire**    | High              | High when the user can say it, but most can't put taste into words | Slow, abandoned, vague answers      | Fallback for "anything else?" and per-request briefs    |
 
 Comparisons beat ratings for two reasons. People judge relative differences
 more consistently than absolute scores. And a pair can isolate one trade-off,
@@ -75,18 +75,18 @@ agent knows least, so about 8 taps reach useful confidence.
 
 ### 3.3 Continuous learning (no extra effort)
 
-| Signal                                  | Weight     | Where it comes from                         |
-| --------------------------------------- | ---------- | ------------------------------------------- |
-| "Bought it" / purchased                 | Strongest  | Result card, Purchase Plan                  |
-| Must have / Ignore set by the user      | Rule       | Profile screen                              |
-| Why-chip or stated preference           | Strong     | Calibration, feedback                       |
-| This-or-that pick                       | Medium     | Calibration, "Tune this search"             |
-| More like this / Not for me             | Medium     | Result cards, Deals                         |
-| Saved / watched an item                 | Weak       | Shopping List                               |
-| Ignored a surfaced deal repeatedly      | Very weak  | Today (decays; never becomes "Avoid" alone) |
+| Signal                             | Weight    | Where it comes from                         |
+| ---------------------------------- | --------- | ------------------------------------------- |
+| "Bought it" / purchased            | Strongest | Result card, Purchase Plan                  |
+| Must have / Ignore set by the user | Rule      | Profile screen                              |
+| Why-chip or stated preference      | Strong    | Calibration, feedback                       |
+| This-or-that pick                  | Medium    | Calibration, "Tune this search"             |
+| More like this / Not for me        | Medium    | Result cards, Deals                         |
+| Saved / watched an item            | Weak      | Shopping List                               |
+| Ignored a surfaced deal repeatedly | Very weak | Today (decays; never becomes "Avoid" alone) |
 
 **Tune this search.** When results miss, one button runs 3 extra pairs drawn
-from *this* search's candidates and re-ranks them on the spot.
+from _this_ search's candidates and re-ranks them on the spot.
 
 **Weekly brief** on Today: "Found 4 things on your list, skipped 37 that didn't
 fit your profile, about 2h of browsing saved." The time-saved figure is an
@@ -120,9 +120,19 @@ export interface PreferenceTrait {
 }
 
 export type PreferenceSignal =
-  | { type: "PAIRWISE"; winner: ProductSnapshotId; loser: ProductSnapshotId; reasons: AttributeKey[] }
+  | {
+      type: "PAIRWISE";
+      winner: ProductSnapshotId;
+      loser: ProductSnapshotId;
+      reasons: AttributeKey[];
+    }
   | { type: "NEITHER" | "EITHER"; a: ProductSnapshotId; b: ProductSnapshotId }
-  | { type: "REACTION"; product: ProductSnapshotId; polarity: 1 | -1; reasons: AttributeKey[] }
+  | {
+      type: "REACTION";
+      product: ProductSnapshotId;
+      polarity: 1 | -1;
+      reasons: AttributeKey[];
+    }
   | { type: "PURCHASED"; product: ProductSnapshotId }
   | { type: "STATED"; attribute: AttributeKey; value: string; rule: TraitRule };
 ```
@@ -211,13 +221,13 @@ The pieces already in the repo:
 Each phase ships on its own and builds on the existing Shopping List and
 research loop.
 
-| Phase | Scope | Est. effort | Validates |
-| --- | --- | --- | --- |
-| **0. Stated facts** | Profile page: sizes, memberships, avoid-brands, region. Already next on the README roadmap | ~3 days | Profile is read by research |
-| **1. Feedback on results** | More like this / Not for me / why-chips / Bought it on `ShoppingDeal` cards → `PreferenceSignal` → traits. `ProductSnapshot` extraction | ~1 week | Signals produce sensible traits from normal use |
-| **2. Calibration** | Onboarding this-or-that with adaptive pairs from real research candidates, archetype priors, profile reveal with rule selector | ~1.5 weeks | Taps-to-confidence; completion rate |
-| **3. Ranking + explanations** | `preferenceFit` in research ranking, "Why for you", MUST filtering, `preferenceSnapshot`, Tune this search | ~1 week | Top-pick acceptance goes up |
-| **4. Autopilot** | Weekly brief, time-saved estimate, signal decay, optional visual similarity | ~1–2 weeks | Weekly active decisions (north star) |
+| Phase                         | Scope                                                                                                                                   | Est. effort | Validates                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----------------------------------------------- |
+| **0. Stated facts**           | Profile page: sizes, memberships, avoid-brands, region. Already next on the README roadmap                                              | ~3 days     | Profile is read by research                     |
+| **1. Feedback on results**    | More like this / Not for me / why-chips / Bought it on `ShoppingDeal` cards → `PreferenceSignal` → traits. `ProductSnapshot` extraction | ~1 week     | Signals produce sensible traits from normal use |
+| **2. Calibration**            | Onboarding this-or-that with adaptive pairs from real research candidates, archetype priors, profile reveal with rule selector          | ~1.5 weeks  | Taps-to-confidence; completion rate             |
+| **3. Ranking + explanations** | `preferenceFit` in research ranking, "Why for you", MUST filtering, `preferenceSnapshot`, Tune this search                              | ~1 week     | Top-pick acceptance goes up                     |
+| **4. Autopilot**              | Weekly brief, time-saved estimate, signal decay, optional visual similarity                                                             | ~1–2 weeks  | Weekly active decisions (north star)            |
 
 Estimates assume one developer who knows this codebase. Confidence is medium,
 because attribute extraction quality on real listings is the main unknown and
@@ -255,15 +265,16 @@ Phase 1 measures it.
   rate means inference is wrong.
 - Self-reported time saved in the weekly brief (one-tap survey).
 
-## 9. Open questions
+## 9. Decisions (Nov 2026)
 
-1. **First category?** Home and furniture fits the existing Projects work.
-   Clothing gains the most from visual taste but needs image similarity sooner.
-   Recommendation: start with Home office / Home.
-2. **Share the profile with FitoutAgent?** Its fit checker already separates
-   hard constraints from preferences. A portable `PreferenceProfile` JSON export
-   would let it reuse the profile. Recommendation: defer until Phase 3 is stable.
-3. **Purchase history as a signal source.** Order confirmations are
-   transactional mail, which the local filter currently blocks on purpose.
-   Reading them would need a separate, explicit consent purpose. Recommendation:
-   use manual "Bought it" first.
+1. **Categories:** home (furniture, decor, kitchen, bedding and bath, home
+   office, home improvement) and personal (clothing, shoes, accessories,
+   personal care). Calibration starts with these two groups.
+2. **FitoutAgent:** deferred. It is a separate capability and will consume the
+   profile later.
+3. **Order-history import:** deferred. Manual "Bought it" is the purchase
+   signal for now.
+
+Phases 0–1 are implemented on this branch. See
+[search-capability-gaps.md](search-capability-gaps.md) for the wider search
+and retrieval roadmap.
