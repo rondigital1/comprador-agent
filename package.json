@@ -23,6 +23,7 @@
     "format:check": "prettier --check .",
     "lint": "pnpm -r --if-present lint",
     "test": "vitest run",
+    "test:db": "CASERO_DB_TESTS=1 vitest run",
     "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {

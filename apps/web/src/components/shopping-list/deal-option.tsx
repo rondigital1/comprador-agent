@@ -1,8 +1,16 @@
-import { ArrowUpRightIcon, LockKeyholeIcon } from "lucide-react";
+import {
+  ATTRIBUTE_LABELS,
+  ProductAttributesSchema,
+  attributeValueLabel,
+  productFeatures,
+} from "@casero/core";
+import { ArrowUpRightIcon, LockKeyholeIcon, SparklesIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ShoppingListItem } from "@/data/shopping-list";
+
+import { DealFeedback, type ReasonOption } from "./deal-feedback";
 
 type Deal = ShoppingListItem["deals"][number];
 
@@ -13,7 +21,31 @@ const formatMoney = (minor: number, currency: string) =>
     maximumFractionDigits: minor % 100 === 0 ? 0 : 2,
   }).format(minor / 100);
 
-export function DealOption({ deal, best }: { deal: Deal; best: boolean }) {
+/** Attributes the option states, offered as "what mattered?" reasons. */
+const reasonOptions = (attributes: unknown): ReasonOption[] => {
+  const parsed = ProductAttributesSchema.safeParse(attributes);
+  if (!parsed.success) return [];
+  return productFeatures(parsed.data).map(({ attribute, value }) => ({
+    attribute,
+    label:
+      attribute === "price_tier"
+        ? ATTRIBUTE_LABELS.price_tier
+        : attributeValueLabel(attribute, value),
+  }));
+};
+
+const fitLabel = (fit: number) =>
+  fit >= 65 ? "Fits you" : fit >= 40 ? "Partial fit" : "Weak fit";
+
+export function DealOption({
+  deal,
+  best,
+  membershipHeld,
+}: {
+  deal: Deal;
+  best: boolean;
+  membershipHeld: boolean;
+}) {
   const saving =
     deal.listPriceMinor && deal.listPriceMinor > deal.priceMinor
       ? deal.listPriceMinor - deal.priceMinor
@@ -30,6 +62,16 @@ export function DealOption({ deal, best }: { deal: Deal; best: boolean }) {
             <Badge variant="secondary">
               <LockKeyholeIcon aria-hidden="true" />
               {deal.membershipProgram ?? "Membership required"}
+              {membershipHeld ? " · you're a member" : null}
+            </Badge>
+          ) : null}
+          {deal.preferenceFit !== null ? (
+            <Badge
+              variant="outline"
+              title="How well this matches your profile, 0 to 100"
+            >
+              <SparklesIcon aria-hidden="true" />
+              {fitLabel(deal.preferenceFit)} · {deal.preferenceFit}
             </Badge>
           ) : null}
         </div>
@@ -37,6 +79,18 @@ export function DealOption({ deal, best }: { deal: Deal; best: boolean }) {
         <p className="mt-1 text-xs text-muted-foreground">
           {deal.merchantName} · {deal.rationale}
         </p>
+        {deal.preferenceReasons.length > 0 ? (
+          <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+            {deal.preferenceReasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        ) : null}
+        <DealFeedback
+          dealId={deal.id}
+          initial={deal.feedback}
+          reasonOptions={reasonOptions(deal.attributes)}
+        />
       </div>
       <div className="flex items-center justify-between gap-4 sm:justify-end">
         <div className="text-left sm:text-right">

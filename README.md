@@ -159,6 +159,7 @@ corepack pnpm format
 corepack pnpm lint
 corepack pnpm typecheck
 corepack pnpm test
+corepack pnpm test:db   # also runs PostgreSQL integration tests (needs db:migrate)
 corepack pnpm build
 ```
 
@@ -178,6 +179,10 @@ Implemented in the scaffold:
 - Today, Deals, Shopping List, and Integrations UI;
 - immediate shopping-item research with verified public offers and optional
   daily monitoring;
+- preference profile: stated sizes, memberships, brands, and region on the
+  Profile page; taste learned from More like this / Not for me / Bought it on
+  shopping-list options; Prefer / Must have / Ignore rules; deterministic
+  preference fit and ranking used by research;
 - disconnect/revoke/delete job path;
 - focused unit tests.
 
@@ -185,8 +190,10 @@ Next implementation slice:
 
 1. run the first real Gmail connection with local credentials;
 2. inspect 20–50 real Promotions messages and fix parsing/classification gaps;
-3. add store-membership preferences and item-search autocomplete;
-4. add useful/irrelevant/incorrect feedback actions;
+3. verify option prices, stock, and images from product-page structured data
+   (see [search gaps](docs/search-capability-gaps.md));
+4. match email promotions to shopping-list items (`OfferMatch`), then the
+   this-or-that taste calibration screen;
 5. introduce eval fixtures from redacted owner-approved messages;
 6. only then tune scoring, alerts, and stronger-model escalation.
 
@@ -199,6 +206,7 @@ Next implementation slice:
 - [Implementation plan](docs/implementation-plan.md)
 - [Work breakdown](docs/work-breakdown.md)
 - [Trust and quality plan](docs/trust-and-quality.md)
+- [Search and retrieval gaps](docs/search-capability-gaps.md)
 - [Preference profile design](docs/preference-profile-design.md) and
   [clickable prototype](docs/prototypes/taste-calibration.html)
 

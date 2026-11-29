@@ -101,23 +101,55 @@ enum ShoppingDealMatch {
   ALTERNATIVE
 }
 
+enum CategoryGroup {
+  HOME
+  PERSONAL
+}
+
+enum PreferenceRule {
+  PREFER
+  MUST
+  IGNORE
+}
+
+enum PreferenceSource {
+  STATED
+  INFERRED
+}
+
+enum PreferenceSignalType {
+  MORE_LIKE_THIS
+  NOT_FOR_ME
+  PURCHASED
+  PAIRWISE
+}
+
+enum ShoppingDealFeedback {
+  MORE_LIKE_THIS
+  NOT_FOR_ME
+  PURCHASED
+}
+
 model User {
-  id              String           @id @default(cuid())
-  name            String?
-  email           String?          @unique
-  emailVerified   DateTime?
-  image           String?
-  accounts        Account[]
-  sessions        Session[]
-  gmailConnection GmailConnection?
-  consentGrants   ConsentGrant[]
-  gmailMessages   GmailMessage[]
-  offers          Offer[]
-  shoppingIntents ShoppingIntent[]
-  jobs            OutboxJob[]
-  agentRuns       AgentRun[]
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  id                String             @id @default(cuid())
+  name              String?
+  email             String?            @unique
+  emailVerified     DateTime?
+  image             String?
+  accounts          Account[]
+  sessions          Session[]
+  gmailConnection   GmailConnection?
+  consentGrants     ConsentGrant[]
+  gmailMessages     GmailMessage[]
+  offers            Offer[]
+  shoppingIntents   ShoppingIntent[]
+  shopperProfile    ShopperProfile?
+  preferenceTraits  PreferenceTrait[]
+  preferenceSignals PreferenceSignal[]
+  jobs              OutboxJob[]
+  agentRuns         AgentRun[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 }
 
 model Account {
@@ -347,25 +379,27 @@ model Evidence {
 }
 
 model ShoppingIntent {
-  id               String                 @id @default(cuid())
-  userId           String
-  name             String
-  query            String
-  category         String?
-  maxPriceMinor    Int?
-  currency         String?
-  active           Boolean                @default(true)
-  watchEnabled     Boolean                @default(false)
-  researchStatus   ShoppingResearchStatus @default(IDLE)
-  lastResearchedAt DateTime?
-  nextCheckAt      DateTime?
-  researchSummary  String?
-  lastError        String?
-  user             User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  matches          OfferMatch[]
-  deals            ShoppingDeal[]
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  id                 String                 @id @default(cuid())
+  userId             String
+  name               String
+  query              String
+  category           String?
+  maxPriceMinor      Int?
+  currency           String?
+  active             Boolean                @default(true)
+  watchEnabled       Boolean                @default(false)
+  researchStatus     ShoppingResearchStatus @default(IDLE)
+  lastResearchedAt   DateTime?
+  nextCheckAt        DateTime?
+  researchSummary    String?
+  lastError          String?
+  /// Resolved preferences used by the latest research run, for explanations.
+  preferenceSnapshot Json?
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matches            OfferMatch[]
+  deals              ShoppingDeal[]
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
 
   @@index([userId, active])
   @@index([watchEnabled, nextCheckAt])
@@ -388,9 +422,16 @@ model ShoppingDeal {
   matchQuality       ShoppingDealMatch        @default(EXACT)
   score              Int
   rationale          String
+  /// Model-proposed, closed-vocabulary attributes (ProductAttributesSchema).
+  attributes         Json?
+  preferenceFit      Int?
+  preferenceReasons  String[]                 @default([])
+  feedback           ShoppingDealFeedback?
+  feedbackAt         DateTime?
   active             Boolean                  @default(true)
   observedAt         DateTime
   intent             ShoppingIntent           @relation(fields: [intentId], references: [id], onDelete: Cascade)
+  signals            PreferenceSignal[]
   createdAt          DateTime                 @default(now())
   updatedAt          DateTime                 @updatedAt
 
@@ -426,4 +467,56 @@ model AgentRun {
   updatedAt      DateTime       @updatedAt
 
   @@index([userId, status, createdAt])
+}
+
+/// Facts the shopper states directly. Never inferred.
+model ShopperProfile {
+  userId              String   @id
+  /// ShopperFactsSchema["sizes"]
+  sizes               Json     @default("{}")
+  memberships         String[] @default([])
+  preferBrands        String[] @default([])
+  avoidBrands         String[] @default([])
+  country             String   @default("US")
+  region              String?
+  requiresFreeReturns Boolean  @default(false)
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+/// Projection of PreferenceSignal plus the rule the user set on it.
+model PreferenceTrait {
+  id            String           @id @default(cuid())
+  userId        String
+  group         CategoryGroup
+  attribute     String
+  value         String
+  weight        Float            @default(0)
+  evidenceCount Int              @default(0)
+  rule          PreferenceRule   @default(PREFER)
+  source        PreferenceSource @default(INFERRED)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@unique([userId, group, attribute, value])
+  @@index([userId, group])
+}
+
+/// Append-only log of preference evidence; traits are rebuilt from it.
+model PreferenceSignal {
+  id             String               @id @default(cuid())
+  userId         String
+  type           PreferenceSignalType
+  group          CategoryGroup
+  shoppingDealId String?
+  /// PreferenceSignal payload with product attribute snapshots.
+  payload        Json
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shoppingDeal   ShoppingDeal?        @relation(fields: [shoppingDealId], references: [id], onDelete: SetNull)
+  createdAt      DateTime             @default(now())
+
+  @@index([userId, group, createdAt])
+  @@index([shoppingDealId])
 }

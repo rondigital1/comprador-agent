@@ -1,5 +1,6 @@
 import { CreditCardIcon, ListChecksIcon } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { AddItemForm } from "@/components/shopping-list/add-item-form";
 import { ShoppingResearchRefresh } from "@/components/shopping-list/auto-refresh";
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
 
 export default async function ShoppingListPage() {
   const userId = await requireUserId();
-  const items = await getShoppingList(userId);
+  const { items, memberships } = await getShoppingList(userId);
   const activeResearch = items.some((item) =>
     ["PENDING", "RUNNING"].includes(item.researchStatus),
   );
@@ -67,7 +68,12 @@ export default async function ShoppingListPage() {
           </div>
           <ol className="mt-5 border-t">
             {items.map((item, index) => (
-              <ShoppingItemRow key={item.id} item={item} rank={index + 1} />
+              <ShoppingItemRow
+                key={item.id}
+                item={item}
+                rank={index + 1}
+                memberships={memberships}
+              />
             ))}
           </ol>
         </section>
@@ -90,8 +96,20 @@ export default async function ShoppingListPage() {
         <CreditCardIcon aria-hidden="true" />
         <AlertTitle>Membership prices are never assumed</AlertTitle>
         <AlertDescription>
-          Casero labels membership-only offers and ranks usable public prices
-          first. Store membership preferences will later make this personal.
+          {memberships.length > 0 ? (
+            <>
+              Member prices count as usable for {memberships.join(", ")}. Others
+              rank below public prices.{" "}
+            </>
+          ) : (
+            <>
+              Casero ranks usable public prices above membership-only
+              offers.{" "}
+            </>
+          )}
+          <Link href="/profile" className="underline underline-offset-4">
+            Update your memberships
+          </Link>
         </AlertDescription>
       </Alert>
     </div>

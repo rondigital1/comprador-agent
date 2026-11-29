@@ -1,10 +1,38 @@
-import { researchShoppingIntent } from "@casero/agent";
+import {
+  researchShoppingIntent,
+  type GroundedShoppingResearch,
+} from "@casero/agent";
+import { categoryGroupOf, relevantTraits } from "@casero/core";
 import { prisma } from "@casero/database";
 import { ShoppingResearchStatus } from "@casero/database/generated";
+import { loadResolvedPreferences } from "@casero/database/preferences";
 
 import { workerEnv } from "./env";
 
 const nextDailyCheck = () => new Date(Date.now() + 24 * 60 * 60 * 1_000);
+
+type RankedDeal = GroundedShoppingResearch["deals"][number];
+
+/** Column values for one ranked option; drops ranking-only fields. */
+const dealColumns = (deal: RankedDeal) => ({
+  merchantName: deal.merchantName,
+  title: deal.title,
+  priceMinor: deal.priceMinor,
+  listPriceMinor: deal.listPriceMinor,
+  shippingCostMinor: deal.shippingCostMinor,
+  currency: deal.currency,
+  url: deal.url,
+  sourceTitle: deal.sourceTitle,
+  membershipRequired: deal.membershipRequired,
+  membershipProgram: deal.membershipProgram,
+  availability: deal.availability,
+  matchQuality: deal.matchQuality,
+  score: deal.score,
+  rationale: deal.rationale,
+  attributes: deal.attributes,
+  preferenceFit: deal.preferenceFit,
+  preferenceReasons: deal.preferenceReasons,
+});
 
 export async function runShoppingResearch(intentId: string) {
   const intent = await prisma.shoppingIntent.findUnique({
@@ -21,6 +49,7 @@ export async function runShoppingResearch(intentId: string) {
   });
 
   try {
+    const preferences = await loadResolvedPreferences(prisma, intent.userId);
     const research = await researchShoppingIntent({
       apiKey: workerEnv.openAiApiKey,
       item: {
@@ -30,6 +59,7 @@ export async function runShoppingResearch(intentId: string) {
         maxPriceMinor: intent.maxPriceMinor,
         currency: intent.currency,
       },
+      preferences,
     });
     const observedAt = new Date();
 
@@ -43,17 +73,36 @@ export async function runShoppingResearch(intentId: string) {
         data: { active: false },
       });
       for (const deal of research.result.deals) {
+        const columns = dealColumns(deal);
         await tx.shoppingDeal.upsert({
           where: { intentId_url: { intentId, url: deal.url } },
-          create: { ...deal, intentId, observedAt },
-          update: { ...deal, active: true, observedAt },
+          create: { ...columns, intentId, observedAt },
+          update: { ...columns, active: true, observedAt },
         });
       }
+      const category =
+        research.result.category === "other" ? null : research.result.category;
+      const group = categoryGroupOf(category);
       await tx.shoppingIntent.update({
         where: { id: intentId },
         data: {
           researchStatus: ShoppingResearchStatus.COMPLETED,
           researchSummary: research.result.summary,
+          category: intent.category ?? category,
+          preferenceSnapshot: {
+            usedProfile: preferences !== null,
+            group,
+            memberships: preferences?.facts.memberships ?? [],
+            traits: relevantTraits(preferences?.traits ?? [], group).map(
+              ({ attribute, value, weight, rule }) => ({
+                attribute,
+                value,
+                weight: Math.round(weight * 100) / 100,
+                rule,
+              }),
+            ),
+            rejectedCount: research.result.rejectedCount,
+          },
           lastResearchedAt: observedAt,
           nextCheckAt: currentIntent?.watchEnabled ? nextDailyCheck() : null,
           lastError: null,

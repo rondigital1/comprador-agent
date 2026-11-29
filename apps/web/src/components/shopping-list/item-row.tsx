@@ -1,3 +1,4 @@
+import { hasMembership } from "@casero/core";
 import { CircleAlertIcon, LoaderCircleIcon, SearchXIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -19,9 +20,11 @@ const formatDate = (date: Date) =>
 export function ShoppingItemRow({
   item,
   rank,
+  memberships,
 }: {
   item: ShoppingListItem;
   rank: number;
+  memberships: string[];
 }) {
   const researchActive = ["PENDING", "RUNNING"].includes(item.researchStatus);
   return (
@@ -80,7 +83,15 @@ export function ShoppingItemRow({
           {item.deals.length > 0 ? (
             <div className="mt-4 divide-y">
               {item.deals.map((deal, index) => (
-                <DealOption key={deal.id} deal={deal} best={index === 0} />
+                <DealOption
+                  key={deal.id}
+                  deal={deal}
+                  best={index === 0}
+                  membershipHeld={hasMembership(
+                    deal.membershipProgram,
+                    memberships,
+                  )}
+                />
               ))}
             </div>
           ) : !researchActive && !item.lastError ? (
