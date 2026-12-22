@@ -26,7 +26,6 @@ export const BestPaymentMethodInputShape = {
     .describe('Store name, domain or URL, e.g. "Costco" or "https://www.bestbuy.com/site/..."'),
   amountUsd: z
     .number()
-    .finite()
     .min(0.01)
     .max(1_000_000)
     .describe("Purchase total in US dollars, after discounts."),
@@ -39,7 +38,7 @@ export const BestPaymentMethodInputShape = {
     .optional()
     .describe("Purchase date as YYYY-MM-DD. Defaults to today on this machine."),
   capUsageUsd: z
-    .record(z.string().max(130), z.number().finite().min(0).max(10_000_000))
+    .record(z.string().max(130), z.number().min(0).max(10_000_000))
     .optional()
     .describe(
       'Spend already counted toward capped bonuses this period, keyed "cardId/ruleId", in dollars.',
@@ -94,6 +93,8 @@ export async function handleBestPaymentMethod(
   rawInput: unknown,
   loadConfig: () => Promise<CardsConfig>,
   today: () => string = localToday,
+  // stdout carries the MCP protocol, so details go to stderr.
+  log: (message: string) => void = (message) => console.error(message),
 ): Promise<ToolResult> {
   const parsed = BestPaymentMethodInputSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -108,8 +109,10 @@ export async function handleBestPaymentMethod(
   try {
     config = await loadConfig();
   } catch (error) {
+    // The caller gets a safe summary; the details stay in the local log.
+    log(error instanceof Error ? error.message : String(error));
     const message =
-      error instanceof CardsConfigError ? error.message : "Couldn't load the card config.";
+      error instanceof CardsConfigError ? error.publicMessage : "Couldn't load the card config.";
     return { isError: true, content: [{ type: "text", text: message }] };
   }
 

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type { PurchaseChannel, SpendCategory } from "./categories";
 import { resolveMerchant } from "./merchant";
 import type { Card, CardsConfig, EarnRule, Merchant, Offer } from "./schema";
@@ -56,6 +58,8 @@ export type Opportunity = {
   cardName: string;
   action: string;
   extraValueMinor: number;
+  /** An assumption behind extraValueMinor, if any. */
+  note?: string;
 };
 
 export type BestCardResult = {
@@ -184,25 +188,25 @@ function offerValueMinor(
   amountMinor: number,
   centsPerPoint: number,
 ): number {
-  if (offer.minSpendUsd !== undefined && amountMinor < offer.minSpendUsd) {
+  if (offer.minSpendMinor !== undefined && amountMinor < offer.minSpendMinor) {
     return 0;
   }
   switch (offer.kind) {
     case "percent_back": {
       const raw = (amountMinor * offer.percent) / 100;
-      return offer.maxRewardUsd === undefined ? raw : Math.min(raw, offer.maxRewardUsd);
+      return offer.maxRewardMinor === undefined ? raw : Math.min(raw, offer.maxRewardMinor);
     }
     case "amount_back":
-      return Math.min(offer.amountUsd, amountMinor);
+      return Math.min(offer.amountMinor, amountMinor);
     case "bonus_points":
       return offer.points * centsPerPoint;
   }
 }
 
 const offerSpendNote = (offer: Offer) =>
-  offer.minSpendUsd === undefined
+  offer.minSpendMinor === undefined
     ? undefined
-    : `"${offer.label}" needs at least $${(offer.minSpendUsd / 100).toFixed(2)}.`;
+    : `"${offer.label}" needs at least $${(offer.minSpendMinor / 100).toFixed(2)}.`;
 
 function evaluateCard(
   card: Card,
@@ -210,7 +214,9 @@ function evaluateCard(
   context: RuleContext,
   request: BestCardRequest,
 ): { recommendation: CardRecommendation; opportunities: Opportunity[] } {
-  const currency = config.currencies[card.currency];
+  const currency = Object.hasOwn(config.currencies, card.currency)
+    ? config.currencies[card.currency]
+    : undefined;
   if (!currency) {
     // The schema rejects this; guard anyway so a hand-built config can't crash the tool.
     throw new Error(`Card "${card.id}" uses unknown currency "${card.currency}".`);
@@ -233,7 +239,8 @@ function evaluateCard(
     points: baseLine.points,
   };
 
-  const inactive: { rule: EarnRule; points: number }[] = [];
+  // Only one rule applies per purchase, so only the best inactive one matters.
+  let bestInactive: { rule: EarnRule; points: number; note?: string } | null = null;
   for (const rule of card.rules) {
     const coverage = ruleCovers(rule, context);
     if (coverage.note) {
@@ -247,7 +254,9 @@ function evaluateCard(
     const points = earned.lines.reduce((sum, line) => sum + line.points, 0);
 
     if (rule.requiresActivation && !rule.activated) {
-      inactive.push({ rule, points });
+      if (!bestInactive || points > bestInactive.points) {
+        bestInactive = { rule, points, note: earned.note };
+      }
       continue;
     }
 
@@ -258,14 +267,15 @@ function evaluateCard(
   if (bestEarn.note) {
     notes.push(bestEarn.note);
   }
-  for (const { rule, points } of inactive) {
-    const extra = (points - bestEarn.points) * cpp;
+  if (bestInactive) {
+    const extra = (bestInactive.points - bestEarn.points) * cpp;
     if (extra > 0) {
       opportunities.push({
         cardId: card.id,
         cardName: card.name,
-        action: `Activate "${rule.label}" on ${card.name}.`,
+        action: `Activate "${bestInactive.rule.label}" on ${card.name}.`,
         extraValueMinor: Math.round(extra),
+        ...(bestInactive.note ? { note: bestInactive.note } : {}),
       });
     }
   }
@@ -320,6 +330,31 @@ function evaluateCard(
   };
 }
 
+/**
+ * Keeps the steps that would make a card beat the top pick. A card's steps
+ * add up (activating a bonus and adding an offer both count), so they're
+ * judged together per card, then listed best card first.
+ */
+function worthwhileOpportunities(
+  opportunities: Opportunity[],
+  ranked: CardRecommendation[],
+  bestValue: number,
+): Opportunity[] {
+  const byCard = new Map<string, Opportunity[]>();
+  for (const opportunity of opportunities) {
+    byCard.set(opportunity.cardId, [...(byCard.get(opportunity.cardId) ?? []), opportunity]);
+  }
+  return [...byCard.entries()]
+    .map(([cardId, steps]) => {
+      const current = ranked.find((card) => card.cardId === cardId)?.valueMinor ?? 0;
+      const extra = steps.reduce((sum, step) => sum + step.extraValueMinor, 0);
+      return { cardId, steps, total: current + extra };
+    })
+    .filter(({ total }) => total > bestValue)
+    .sort((a, b) => b.total - a.total || a.cardId.localeCompare(b.cardId))
+    .flatMap(({ steps }) => steps);
+}
+
 function checkAcceptance(
   merchant: Merchant | null,
   card: Card,
@@ -356,7 +391,7 @@ export function bestCardForPurchase(
   if (!Number.isSafeInteger(request.amountMinor) || request.amountMinor <= 0) {
     throw new RangeError("amountMinor must be a positive whole number of cents.");
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(request.asOf)) {
+  if (!z.iso.date().safeParse(request.asOf).success) {
     throw new RangeError("asOf must be a date in YYYY-MM-DD form.");
   }
 
@@ -407,24 +442,23 @@ export function bestCardForPurchase(
     opportunities.push(...evaluated.opportunities);
   }
 
-  ranked.sort(
-    (a, b) =>
-      b.valueMinor - a.valueMinor ||
-      a.notes.length - b.notes.length ||
-      a.cardId.localeCompare(b.cardId),
-  );
+  // Equal value: the order of the config file decides, by card id, so the
+  // answer never depends on how many caveats a card happens to carry.
+  ranked.sort((a, b) => b.valueMinor - a.valueMinor || a.cardId.localeCompare(b.cardId));
 
   const best = ranked[0] ?? null;
-  // Only surface actions that would beat what you'd get anyway.
-  const bestValue = best?.valueMinor ?? 0;
-  const worthIt = opportunities
-    .map((opportunity) => {
-      const current = ranked.find((card) => card.cardId === opportunity.cardId)?.valueMinor ?? 0;
-      return { opportunity, total: current + opportunity.extraValueMinor };
-    })
-    .filter(({ total }) => total > bestValue)
-    .sort((a, b) => b.total - a.total || a.opportunity.cardId.localeCompare(b.opportunity.cardId))
-    .map(({ opportunity }) => opportunity);
+  const worthIt = worthwhileOpportunities(opportunities, ranked, best?.valueMinor ?? 0);
+
+  const cappedKeys = new Set(
+    config.cards.flatMap((card) =>
+      card.rules.filter((rule) => rule.cap).map((rule) => `${card.id}/${rule.id}`),
+    ),
+  );
+  for (const key of Object.keys(request.capUsageMinor ?? {})) {
+    if (!cappedKeys.has(key)) {
+      notes.push(`Cap usage for "${key}" was ignored: no capped rule has that card/rule id.`);
+    }
+  }
 
   if (!best) {
     notes.push("No card in the config can be used here.");

@@ -18,7 +18,9 @@ the store won't take, and points out anything you could do first to earn more
    code them as.
 
 Only card names and reward rules belong in the file. The loader refuses
-unknown fields and anything that looks like a card or account number.
+unknown fields and any run of 9 or more digits anywhere in the file, comments
+included, which catches card and routing numbers. It's a guard rail, not a
+scanner: keep account details out of the file yourself.
 
 To keep the file somewhere else, set `COMPRADOR_CARDS_CONFIG` to its path.
 The tool rereads the file on every call, so edits apply without a restart.
@@ -34,12 +36,14 @@ The tool rereads the file on every call, so edits apply without a restart.
 - **Caps** split the purchase: the part under the cap earns the bonus, the
   rest earns `rateAfterCap` (or the base rate). The tool can't see your
   statement, so pass spend so far in `capUsageUsd`; without it, the answer
-  says it assumed $0.
+  says it assumed $0. A key that matches no capped rule is reported, not
+  silently ignored.
 - **Dated and opt-in rules** (rotating 5% categories) count only between
   `validFrom` and `validUntil`, and only once `activated: true`. Until then
   they show up as an opportunity, not as earnings.
 - **Card-linked offers** pay on top of the earn rate, once activated and above
   any minimum spend.
+- **Ties** go to the card id that sorts first, so the answer is stable.
 - **Merchant matching** is by domain (subdomains included) or exact name.
   There is no fuzzy matching: a store it doesn't know falls back to base rates
   and says so, rather than guessing a category.
@@ -83,6 +87,12 @@ const result = bestCardForPurchase(config, {
   asOf: "2026-12-22",
 });
 ```
+
+## Errors
+
+If the config is broken, the calling agent gets a short message naming where
+(`cards.0.rules.1.cap`), and the full report goes to the server's stderr log.
+Agents never see the file's path or contents.
 
 ## Not done yet
 

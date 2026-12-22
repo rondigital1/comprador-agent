@@ -75,15 +75,24 @@ describe("handleBestPaymentMethod", () => {
     expect(result.isError).toBe(true);
   });
 
-  it("passes config errors through but hides other failures", async () => {
+  it("gives the caller a safe summary of config errors and logs the details", async () => {
+    const logged: string[] = [];
+    const log = (message: string) => logged.push(message);
+
     const configError = await handleBestPaymentMethod(
       { merchant: "x", amountUsd: 5 },
       async () => {
-        throw new CardsConfigError("cards.yaml has problems: bad rate", "cards.yaml");
+        throw new CardsConfigError(
+          "/home/me/cards.yaml has problems: bad rate",
+          "/home/me/cards.yaml",
+          "The card config has problems at: cards.0.baseRate.",
+        );
       },
       today,
+      log,
     );
-    expect(textOf(configError)).toEqual(["cards.yaml has problems: bad rate"]);
+    expect(configError.isError).toBe(true);
+    expect(textOf(configError)).toEqual(["The card config has problems at: cards.0.baseRate."]);
 
     const other = await handleBestPaymentMethod(
       { merchant: "x", amountUsd: 5 },
@@ -91,8 +100,13 @@ describe("handleBestPaymentMethod", () => {
         throw new Error("EACCES /home/someone/secret");
       },
       today,
+      log,
     );
     expect(textOf(other)).toEqual(["Couldn't load the card config."]);
+    expect(logged).toEqual([
+      "/home/me/cards.yaml has problems: bad rate",
+      "EACCES /home/someone/secret",
+    ]);
   });
 
   it("mentions cards the store won't take and better options", async () => {

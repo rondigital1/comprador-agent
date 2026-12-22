@@ -54,7 +54,7 @@ describe("CardsConfigSchema", () => {
 
     expect(config.example).toBe(false);
     expect(config.merchants).toEqual([]);
-    expect(config.cards[0]?.rules[0]?.cap?.amountUsd).toBe(150_050);
+    expect(config.cards[0]?.rules[0]?.cap).toEqual({ amountMinor: 150_050, period: "quarter" });
     expect(config.cards[0]?.rules[0]).toMatchObject({ requiresActivation: false, activated: false });
   });
 
@@ -67,6 +67,52 @@ describe("CardsConfigSchema", () => {
       }),
     );
     expect(messages.join(" ")).toContain("card or account number");
+  });
+
+  it("names amounts in cents after parsing", () => {
+    const config = CardsConfigSchema.parse(
+      minimal({
+        merchants: [{ id: "m", names: ["M"], category: "OTHER" }],
+        offers: [
+          { id: "p", cardId: "flat", merchant: "m", kind: "percent_back", label: "p", percent: 5, maxRewardUsd: 20, minSpendUsd: 50, activated: true },
+          { id: "a", cardId: "flat", merchant: "m", kind: "amount_back", label: "a", amountUsd: 7.5, activated: true },
+        ],
+      }),
+    );
+
+    expect(config.offers[0]).toMatchObject({ maxRewardMinor: 2_000, minSpendMinor: 5_000 });
+    expect(config.offers[1]).toMatchObject({ amountMinor: 750, minSpendMinor: undefined });
+    expect(config.offers[0]).not.toHaveProperty("maxRewardUsd");
+  });
+
+  it("refuses amounts under a cent", () => {
+    const messages = issues(
+      minimal({
+        cards: [
+          {
+            id: "flat",
+            name: "Flat",
+            network: "visa",
+            currency: "cash",
+            baseRate: 2,
+            rules: [{ id: "r", label: "r", rate: 3, categories: ["GAS"], cap: { amountUsd: 0.004, period: "month" } }],
+          },
+        ],
+      }),
+    );
+    expect(messages.length).toBeGreaterThan(0);
+  });
+
+  it("refuses number-like ids and inherited currency names", () => {
+    const digits = issues(
+      minimal({ cards: [{ id: "411111111111", name: "Flat", network: "visa", currency: "cash", baseRate: 2 }] }),
+    );
+    expect(digits.join(" ")).toContain("card or account number");
+
+    const inherited = issues(
+      minimal({ cards: [{ id: "flat", name: "Flat", network: "visa", currency: "constructor", baseRate: 2 }] }),
+    );
+    expect(inherited).toContain('Unknown currency "constructor".');
   });
 
   it("refuses unknown fields", () => {
@@ -169,6 +215,30 @@ describe("parseCardsConfig", () => {
   it("reports bad YAML and schema problems as CardsConfigError", () => {
     expect(() => parseCardsConfig("cards: [", "bad.yaml")).toThrow(CardsConfigError);
     expect(() => parseCardsConfig("version: 2", "old.yaml")).toThrow(/old\.yaml has problems/);
+  });
+
+  it("keeps the public message free of paths and file contents", () => {
+    const caught = (text: string) => {
+      try {
+        parseCardsConfig(text, "/home/me/private/cards.yaml");
+      } catch (error) {
+        return error as CardsConfigError;
+      }
+      throw new Error("expected a CardsConfigError");
+    };
+
+    const yaml = caught("note: secret-comment-value\ncards: [");
+    expect(yaml.message).toContain("/home/me/private/cards.yaml");
+    expect(yaml.publicMessage).toBe("The card config isn't valid YAML.");
+
+    const schema = caught("version: 1\ncurrencies: {}\ncards: []\nsecretKey: hunter2");
+    expect(schema.publicMessage).toBe("The card config has problems at: (top level).");
+    expect(schema.publicMessage).not.toContain("secretKey");
+  });
+
+  it("refuses a card number even in a comment", () => {
+    const text = "version: 1 # my card 4111 1111 1111 1111\ncurrencies: {}\ncards: []";
+    expect(() => parseCardsConfig(text)).toThrow(/line 1 looks like it holds a card or account number/);
   });
 
   it("refuses alias bombs", () => {

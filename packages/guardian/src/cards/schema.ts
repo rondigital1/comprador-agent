@@ -21,8 +21,17 @@ import {
 
 export const CARDS_CONFIG_VERSION = 1;
 
-/** Card numbers have 13 to 19 digits; refuse anything that looks like one. */
-const LONG_DIGIT_RUN = /\d(?:[\s-]?\d){11,}/;
+/**
+ * Card numbers have 13 to 19 digits and US bank routing numbers 9. Nothing in
+ * this file needs 9 digits in a row (amounts top out at 8), so refuse any run
+ * of 9 or more, spaced or dashed or not.
+ */
+export const LONG_DIGIT_RUN = /\d(?:[\s-]?\d){8,}/;
+
+export const NUMBER_LIKE_MESSAGE =
+  "Looks like it contains a card or account number. Only card names and reward rules belong in this file.";
+
+const noLongDigits = (value: string) => !LONG_DIGIT_RUN.test(value);
 
 const safeText = (maxLength: number) =>
   z
@@ -30,27 +39,29 @@ const safeText = (maxLength: number) =>
     .trim()
     .min(1)
     .max(maxLength)
-    .refine((value) => !LONG_DIGIT_RUN.test(value), {
-      message:
-        "Looks like it contains a card or account number. Only card names and reward rules belong in this file.",
-    });
+    .refine(noLongDigits, { message: NUMBER_LIKE_MESSAGE });
 
 const IdSchema = z
   .string()
   .regex(
     /^[a-z0-9][a-z0-9_-]{0,63}$/,
     "Use lowercase letters, digits, '-' or '_' (max 64 characters).",
-  );
+  )
+  .refine(noLongDigits, { message: NUMBER_LIKE_MESSAGE });
 
+/**
+ * A dollar amount from the file, converted to whole cents. The parsed objects
+ * rename every `...Usd` field to `...Minor`, so a field's name always says
+ * which unit it holds.
+ */
 const UsdSchema = z
   .number()
-  .finite()
-  .positive()
+  .min(0.01)
   .max(10_000_000)
   .transform((usd) => Math.round(usd * 100));
 
 /** Points (or cents) earned per dollar. 2% cash back is `2`. */
-const RateSchema = z.number().finite().min(0).max(100);
+const RateSchema = z.number().min(0).max(100);
 
 const DateRangeShape = {
   validFrom: z.iso.date().optional(),
@@ -73,16 +84,18 @@ const checkDateRange = (
 export const RewardCurrencySchema = z.strictObject({
   name: safeText(80),
   /** Your valuation of one point, in cents. Cash back is 1. */
-  centsPerPoint: z.number().finite().positive().max(10),
+  centsPerPoint: z.number().positive().max(10),
 });
 
-export const CapSchema = z.strictObject({
-  /** Spend that earns the bonus rate before it drops, in dollars. */
-  amountUsd: UsdSchema,
-  period: z.enum(["month", "quarter", "year"]),
-  /** Rate after the cap. Defaults to the card's base rate. */
-  rateAfterCap: RateSchema.optional(),
-});
+export const CapSchema = z
+  .strictObject({
+    /** Spend that earns the bonus rate before it drops, in dollars. */
+    amountUsd: UsdSchema,
+    period: z.enum(["month", "quarter", "year"]),
+    /** Rate after the cap. Defaults to the card's base rate. */
+    rateAfterCap: RateSchema.optional(),
+  })
+  .transform(({ amountUsd, ...cap }) => ({ ...cap, amountMinor: amountUsd }));
 
 export const EarnRuleSchema = z
   .strictObject({
@@ -134,7 +147,8 @@ export const MerchantSchema = z.strictObject({
       z
         .string()
         .toLowerCase()
-        .regex(/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/, "Use a bare domain like costco.com."),
+        .regex(/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/, "Use a bare domain like costco.com.")
+        .refine(noLongDigits, { message: NUMBER_LIKE_MESSAGE }),
     )
     .max(20)
     .default([]),
@@ -166,7 +180,7 @@ export const OfferSchema = z
     z.strictObject({
       ...OfferBaseShape,
       kind: z.literal("percent_back"),
-      percent: z.number().finite().positive().max(100),
+      percent: z.number().positive().max(100),
       maxRewardUsd: UsdSchema.optional(),
     }),
     z.strictObject({
@@ -177,10 +191,26 @@ export const OfferSchema = z
     z.strictObject({
       ...OfferBaseShape,
       kind: z.literal("bonus_points"),
-      points: z.number().finite().positive().max(1_000_000),
+      points: z.number().positive().max(1_000_000),
     }),
   ])
-  .superRefine(checkDateRange);
+  .superRefine(checkDateRange)
+  .transform((offer) => {
+    const { minSpendUsd, ...rest } = offer;
+    const base = { ...rest, minSpendMinor: minSpendUsd };
+    switch (base.kind) {
+      case "percent_back": {
+        const { maxRewardUsd, ...percent } = base;
+        return { ...percent, maxRewardMinor: maxRewardUsd };
+      }
+      case "amount_back": {
+        const { amountUsd, ...amount } = base;
+        return { ...amount, amountMinor: amountUsd };
+      }
+      case "bonus_points":
+        return base;
+    }
+  });
 
 export const CardsConfigSchema = z
   .strictObject({
@@ -237,7 +267,7 @@ export const CardsConfigSchema = z
     };
 
     config.cards.forEach((card, cardIndex) => {
-      if (!(card.currency in config.currencies)) {
+      if (!Object.hasOwn(config.currencies, card.currency)) {
         ctx.addIssue({
           code: "custom",
           message: `Unknown currency "${card.currency}".`,

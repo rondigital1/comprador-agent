@@ -5,7 +5,8 @@
 # COMPRADOR_CARDS_CONFIG environment variable at a file anywhere on disk.
 #
 # Only card names and reward rules go here. Never card numbers, expiry dates,
-# security codes or account details; the loader refuses long digit runs.
+# security codes or account details. The loader refuses any run of 9 or
+# more digits, comments included.
 #
 # Amounts are in dollars (fields ending in Usd). Rates are points per dollar,
 # so 2% cash back is `rate: 2` with the `cash` currency.

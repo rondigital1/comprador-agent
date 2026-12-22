@@ -146,6 +146,7 @@ describe("bestCardForPurchase", () => {
         action: 'Activate "5% groceries" on Rotating 5%.',
         // 5% instead of the 1% base on $100.
         extraValueMinor: 400,
+        note: 'Assumed nothing spent yet toward the quarterly cap on "5% groceries".',
       },
     ]);
   });
@@ -160,6 +161,64 @@ describe("bestCardForPurchase", () => {
     const result = bestCardForPurchase(config, request({ merchant: "Fresh Market" }));
 
     expect(result.opportunities).toEqual([]);
+  });
+
+  it("adds up a card's steps when judging whether they're worth it", () => {
+    const config = testConfig({
+      cards: [
+        { id: "flat", name: "Flat 5.5%", network: "visa", currency: "cash", baseRate: 5.5 },
+        rotatingCard({ requiresActivation: true, activated: false }),
+      ],
+      offers: [
+        {
+          id: "o",
+          cardId: "rotating",
+          merchant: "market",
+          kind: "amount_back",
+          label: "$1.50 back",
+          amountUsd: 1.5,
+          activated: false,
+        },
+      ],
+    });
+    const result = bestCardForPurchase(
+      config,
+      request({ merchant: "Fresh Market", capUsageMinor: { "rotating/q4": 0 } }),
+    );
+
+    // Flat earns $5.50. Rotating earns $1, +$4 if activated and +$1.50 for
+    // the offer: neither step alone beats $5.50, but together they reach $6.50.
+    expect(result.best?.cardId).toBe("flat");
+    expect(result.opportunities.map((step) => step.extraValueMinor)).toEqual([400, 150]);
+  });
+
+  it("only counts the best inactive bonus once", () => {
+    const config = testConfig({
+      cards: [
+        { id: "flat", name: "Flat 2%", network: "visa", currency: "cash", baseRate: 2 },
+        {
+          ...rotatingCard(),
+          rules: [
+            { id: "a", label: "5% grocery", rate: 5, categories: ["GROCERY"], requiresActivation: true },
+            { id: "b", label: "3% grocery", rate: 3, categories: ["GROCERY"], requiresActivation: true },
+          ],
+        },
+      ],
+    });
+    const result = bestCardForPurchase(config, request({ merchant: "Fresh Market" }));
+
+    expect(result.opportunities).toHaveLength(1);
+    expect(result.opportunities[0]?.action).toContain("5% grocery");
+  });
+
+  it("says when cap usage names no capped rule", () => {
+    const result = bestCardForPurchase(
+      testConfig(),
+      request({ capUsageMinor: { "flat/typo": 5_000 } }),
+    );
+    expect(result.notes).toContain(
+      'Cap usage for "flat/typo" was ignored: no capped rule has that card/rule id.',
+    );
   });
 
   it("respects the dates on rotating rules", () => {
@@ -334,5 +393,6 @@ describe("bestCardForPurchase", () => {
     expect(() => bestCardForPurchase(config, request({ amountMinor: 0 }))).toThrow(RangeError);
     expect(() => bestCardForPurchase(config, request({ amountMinor: 12.5 }))).toThrow(RangeError);
     expect(() => bestCardForPurchase(config, request({ asOf: "12/22/2026" }))).toThrow(RangeError);
+    expect(() => bestCardForPurchase(config, request({ asOf: "2026-13-45" }))).toThrow(RangeError);
   });
 });
