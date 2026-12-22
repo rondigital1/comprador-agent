@@ -1,0 +1,168 @@
+# EXAMPLE card config for the best-card tool. These cards are made up.
+#
+# Copy this file to cards.yaml in this folder (it's git-ignored, so your card
+# list stays off GitHub) and replace the cards with your own. Or point the
+# COMPRADOR_CARDS_CONFIG environment variable at a file anywhere on disk.
+#
+# Only card names and reward rules go here. Never card numbers, expiry dates,
+# security codes or account details; the loader refuses long digit runs.
+#
+# Amounts are in dollars (fields ending in Usd). Rates are points per dollar,
+# so 2% cash back is `rate: 2` with the `cash` currency.
+
+version: 1
+example: true # delete this line in your own copy
+
+currencies:
+  cash:
+    name: Cash back
+    centsPerPoint: 1
+  example_points:
+    # Your own valuation. Transfer-partner points are often valued at 1.5-2c.
+    name: Example Travel Points
+    centsPerPoint: 1.5
+  example_mr:
+    name: Example Membership Points
+    centsPerPoint: 1.2
+
+cards:
+  - id: example-flat-2
+    name: Example Flat 2% Card
+    network: visa
+    currency: cash
+    baseRate: 2
+
+  - id: example-travel
+    name: Example Dining & Travel Card
+    network: visa
+    currency: example_points
+    baseRate: 1
+    rules:
+      - id: dining
+        label: 3x dining
+        rate: 3
+        categories: [DINING]
+      - id: travel
+        label: 2x travel
+        rate: 2
+        categories: [TRAVEL, AIRLINE, HOTEL, CAR_RENTAL, TRANSIT, RIDESHARE]
+
+  - id: example-grocery
+    name: Example Grocery Card
+    network: amex
+    currency: example_mr
+    baseRate: 1
+    rules:
+      - id: grocery
+        label: 4x US supermarkets
+        rate: 4
+        categories: [GROCERY]
+        # Issuers code superstores and warehouse clubs outside "supermarkets".
+        excludeMerchants: [walmart, target, costco]
+        cap:
+          amountUsd: 25000
+          period: year
+      - id: dining
+        label: 4x dining
+        rate: 4
+        categories: [DINING]
+
+  - id: example-rotating
+    name: Example Rotating 5% Card
+    network: discover
+    currency: cash
+    baseRate: 1
+    rules:
+      - id: q4-2026
+        label: 5% online shopping (Q4 2026)
+        rate: 5
+        categories: [ONLINE_RETAIL, DEPARTMENT_STORE]
+        validFrom: 2026-10-01
+        validUntil: 2026-12-31
+        requiresActivation: true
+        activated: true
+        cap:
+          amountUsd: 1500
+          period: quarter
+      - id: q1-2027
+        label: 5% grocery and drugstores (Q1 2027)
+        rate: 5
+        categories: [GROCERY, DRUGSTORE]
+        validFrom: 2027-01-01
+        validUntil: 2027-03-31
+        requiresActivation: true
+        activated: false
+        cap:
+          amountUsd: 1500
+          period: quarter
+
+# How issuers usually code each store. Add the places you shop.
+merchants:
+  - id: costco
+    names: [Costco, Costco Wholesale]
+    domains: [costco.com]
+    category: WAREHOUSE_CLUB
+    acceptedNetworks: [visa, mastercard, discover]
+    acceptedNetworksInStore: [visa]
+  - id: amazon
+    names: [Amazon, Amazon.com]
+    domains: [amazon.com]
+    category: ONLINE_RETAIL
+  - id: walmart
+    names: [Walmart]
+    domains: [walmart.com]
+    category: DEPARTMENT_STORE
+  - id: target
+    names: [Target]
+    domains: [target.com]
+    category: DEPARTMENT_STORE
+  - id: whole-foods
+    names: [Whole Foods, Whole Foods Market]
+    domains: [wholefoodsmarket.com]
+    category: GROCERY
+  - id: publix
+    names: [Publix]
+    domains: [publix.com]
+    category: GROCERY
+  - id: cvs
+    names: [CVS, CVS Pharmacy]
+    domains: [cvs.com]
+    category: DRUGSTORE
+  - id: bestbuy
+    names: [Best Buy]
+    domains: [bestbuy.com]
+    category: ELECTRONICS
+  - id: home-depot
+    names: [Home Depot, The Home Depot]
+    domains: [homedepot.com]
+    category: HOME_IMPROVEMENT
+  - id: uber
+    names: [Uber]
+    domains: [uber.com]
+    category: RIDESHARE
+  - id: delta
+    names: [Delta, Delta Air Lines]
+    domains: [delta.com]
+    category: AIRLINE
+  - id: starbucks
+    names: [Starbucks]
+    domains: [starbucks.com]
+    category: DINING
+  - id: netflix
+    names: [Netflix]
+    domains: [netflix.com]
+    category: STREAMING
+
+# Card-linked offers (Amex Offers, Chase Offers...). Set activated: true once
+# you've added the offer to the card; until then the tool suggests adding it.
+offers:
+  - id: example-bestbuy-10
+    cardId: example-travel
+    merchant: bestbuy
+    kind: percent_back
+    label: 10% back at Best Buy, up to $50
+    percent: 10
+    maxRewardUsd: 50
+    minSpendUsd: 100
+    validUntil: 2027-01-31
+    activated: false
