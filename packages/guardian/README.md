@@ -3,7 +3,9 @@
 The start of the purchase guardian: a checker that other agents (Claude,
 Grok, or you) call before paying. It answers questions; it never pays.
 
-The first tool is **best_payment_method**: given a store and an amount, it
+It has two tools: **verify_purchase** (below) and **best_payment_method**.
+
+**best_payment_method**: given a store and an amount, it
 ranks your cards by what the purchase earns back, shows the math, lists cards
 the store won't take, and points out anything you could do first to earn more
 (activate a rotating bonus, add a card-linked offer).
@@ -94,8 +96,83 @@ If the config is broken, the calling agent gets a short message naming where
 (`cards.0.rules.1.cap`), and the full report goes to the server's stderr log.
 Agents never see the file's path or contents.
 
+## verify_purchase: check a purchase before paying
+
+Give it a product link and the price you see. It answers **buy_here**,
+**buy_elsewhere**, **wait** or **block**, with the reasons, a landed total for
+each store, the best card at each, what it couldn't check, and a timestamped
+source on every price. It reads pages and price APIs; it never adds to cart,
+signs in or pays.
+
+Ask Claude something like "Check this before I buy:
+https://www.bestbuy.com/site/... at $329.99".
+
+What it checks, in order:
+
+1. **The link.** https only, a public host (no local or private addresses,
+   checked again on every redirect), size and time limits, no cookies. A
+   redirect to another domain counts as unreadable.
+2. **The exact item.** Read from the store's own schema.org data (JSON-LD,
+   then product meta tags). No language model reads the page, so text on it
+   can't steer the verdict. It binds the price you saw to the page's price,
+   condition, seller and identifiers (UPC/EAN with check digit, model number).
+   Condition other than what you asked for (default new) is blocked, including
+   "Renewed" in the title of a listing marked new. Pass `gtin`, `mpn`,
+   `variant` or `seller` to have it hold the listing to those too.
+3. **Other stores.** Looks up the same item by UPC, then model number, then
+   title. Only exact, model-number or UPC-plus-title matches count, and only
+   at stores it knows (the built-in list plus your cards.yaml merchants). A
+   title-only match or an unknown shop is shown but never recommended.
+4. **Landed total.** Price times quantity, plus shipping, plus estimated tax
+   (`taxRatePct`, or `COMPRADOR_TAX_RATE_PCT`), minus what the best card for
+   that store earns back. Unknown shipping costs an alternative a $10
+   allowance. "Buy elsewhere" needs at least $5 and 3% saved.
+5. **Real sale.** Every check writes the prices it saw to your local price
+   log. With 3+ prices over 14+ days in the last 90, it says whether this
+   price is good, typical or above usual (wait), and whether the page's "was"
+   price ever showed up at that store.
+6. **Store trust.** Look-alike domains (amaz0n, bestbuy-outlet.shop,
+   punycode), domains registered under 90 days ago (RDAP, no key needed),
+   stores that only take wire, crypto or gift cards, and prices under half the
+   median of 3+ stores are all hard blocks.
+
+The verdict comes from `verify/policy.ts`, a pure function with no model, no
+network and no clock, so every rule has a code and a unit test. Each verdict
+is appended to a hash-chained decision log, so you can later see what a
+decision rested on and tell if the log was edited.
+
+### Setup
+
+| Variable                 | What for                                                                                                                  | Needed?            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `SERPAPI_API_KEY`        | Google Shopping prices across stores ([SerpApi](https://serpapi.com/google-shopping-api); free tier 250 searches a month) | Strongly suggested |
+| `BESTBUY_API_KEY`        | Best Buy's price by UPC ([developer key](https://developer.bestbuy.com/), free)                                           | Optional           |
+| `COMPRADOR_TAX_RATE_PCT` | Sales tax at your ship-to address, e.g. `7`                                                                               | Suggested          |
+| `COMPRADOR_DATA_DIR`     | Where the price log and decision log live; default `~/.comprador`                                                         | Optional           |
+
+Without keys it still checks the page, the store and your price history, and
+says which comparisons it skipped. Put the variables in the `env` block of
+`claude_desktop_config.json`, never in the repo.
+
+### Files it writes
+
+Only `price-log.jsonl` and `decisions.jsonl` in the data directory, created
+with owner-only permissions. Nothing is sent anywhere except the page fetch,
+the price APIs and the RDAP lookup.
+
+### Known limits
+
+- Stores that block automated readers (common for big retailers) come back
+  "couldn't read the page": the verdict is wait, with low confidence.
+- Tax is a flat estimate; member prices, cart fees and coupons aren't seen.
+- The DNS check and the fetch resolve the host separately, so a DNS
+  rebinding trick isn't caught. Fine for a local, single-user tool.
+
 ## Not done yet
 
 - Reading card-linked offer confirmations from Gmail to fill `offers`.
 - Shopping portal rates (Rakuten and the like).
 - Tracking cap usage from receipts instead of asking for it.
+- verify_purchase: Shop MCP as a price source, Keepa history behind the
+  `PriceHistory` interface, a Shopify `.json` reader for stores without
+  JSON-LD, and coupon codes proven in a real cart.
