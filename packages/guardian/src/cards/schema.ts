@@ -72,7 +72,11 @@ const checkDateRange = (
   value: { validFrom?: string; validUntil?: string },
   ctx: z.RefinementCtx,
 ) => {
-  if (value.validFrom && value.validUntil && value.validFrom > value.validUntil) {
+  if (
+    value.validFrom &&
+    value.validUntil &&
+    value.validFrom > value.validUntil
+  ) {
     ctx.addIssue({
       code: "custom",
       message: "validFrom must be on or before validUntil.",
@@ -147,7 +151,10 @@ export const MerchantSchema = z.strictObject({
       z
         .string()
         .toLowerCase()
-        .regex(/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/, "Use a bare domain like costco.com.")
+        .regex(
+          /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/,
+          "Use a bare domain like costco.com.",
+        )
         .refine(noLongDigits, { message: NUMBER_LIKE_MESSAGE }),
     )
     .max(20)
@@ -227,10 +234,16 @@ export const CardsConfigSchema = z
       ids.filter((id, index) => ids.indexOf(id) !== index);
 
     const cardIds = config.cards.map((card) => card.id);
-    const merchantIds = new Set(config.merchants.map((merchant) => merchant.id));
+    const merchantIds = new Set(
+      config.merchants.map((merchant) => merchant.id),
+    );
 
     for (const id of duplicates(cardIds)) {
-      ctx.addIssue({ code: "custom", message: `Duplicate card id "${id}".`, path: ["cards"] });
+      ctx.addIssue({
+        code: "custom",
+        message: `Duplicate card id "${id}".`,
+        path: ["cards"],
+      });
     }
     for (const id of duplicates(config.merchants.map((m) => m.id))) {
       ctx.addIssue({
@@ -240,7 +253,11 @@ export const CardsConfigSchema = z
       });
     }
     for (const id of duplicates(config.offers.map((o) => o.id))) {
-      ctx.addIssue({ code: "custom", message: `Duplicate offer id "${id}".`, path: ["offers"] });
+      ctx.addIssue({
+        code: "custom",
+        message: `Duplicate offer id "${id}".`,
+        path: ["offers"],
+      });
     }
 
     const domainOwners = new Map<string, string>();
@@ -258,10 +275,17 @@ export const CardsConfigSchema = z
       }
     });
 
-    const checkMerchantRefs = (ids: string[] | undefined, path: (string | number)[]) => {
+    const checkMerchantRefs = (
+      ids: string[] | undefined,
+      path: (string | number)[],
+    ) => {
       for (const id of ids ?? []) {
         if (!merchantIds.has(id)) {
-          ctx.addIssue({ code: "custom", message: `Unknown merchant id "${id}".`, path });
+          ctx.addIssue({
+            code: "custom",
+            message: `Unknown merchant id "${id}".`,
+            path,
+          });
         }
       }
     };

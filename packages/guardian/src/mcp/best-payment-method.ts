@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { PurchaseChannelSchema, SpendCategorySchema } from "../cards/categories";
+import {
+  PurchaseChannelSchema,
+  SpendCategorySchema,
+} from "../cards/categories";
 import { CardsConfigError } from "../cards/load";
 import { type BestCardResult, bestCardForPurchase } from "../cards/rewards";
 import type { CardsConfig } from "../cards/schema";
@@ -23,7 +26,9 @@ export const BestPaymentMethodInputShape = {
     .trim()
     .min(1)
     .max(300)
-    .describe('Store name, domain or URL, e.g. "Costco" or "https://www.bestbuy.com/site/..."'),
+    .describe(
+      'Store name, domain or URL, e.g. "Costco" or "https://www.bestbuy.com/site/..."',
+    ),
   amountUsd: z
     .number()
     .min(0.01)
@@ -36,7 +41,9 @@ export const BestPaymentMethodInputShape = {
   date: z.iso
     .date()
     .optional()
-    .describe("Purchase date as YYYY-MM-DD. Defaults to today on this machine."),
+    .describe(
+      "Purchase date as YYYY-MM-DD. Defaults to today on this machine.",
+    ),
   capUsageUsd: z
     .record(z.string().max(130), z.number().min(0).max(10_000_000))
     .optional()
@@ -45,8 +52,12 @@ export const BestPaymentMethodInputShape = {
     ),
 };
 
-const BestPaymentMethodInputSchema = z.strictObject(BestPaymentMethodInputShape);
-export type BestPaymentMethodInput = z.input<typeof BestPaymentMethodInputSchema>;
+const BestPaymentMethodInputSchema = z.strictObject(
+  BestPaymentMethodInputShape,
+);
+export type BestPaymentMethodInput = z.input<
+  typeof BestPaymentMethodInputSchema
+>;
 
 /** Today's date in the machine's own time zone, as YYYY-MM-DD. */
 export const localToday = (now = new Date()) => now.toLocaleDateString("en-CA");
@@ -69,7 +80,9 @@ export function summarize(result: BestCardResult): string {
     lines.push(`None of the configured cards can be used at ${where}.`);
   }
   for (const opportunity of result.opportunities) {
-    lines.push(`Before paying: ${opportunity.action} (+${usd(opportunity.extraValueMinor)})`);
+    lines.push(
+      `Before paying: ${opportunity.action} (+${usd(opportunity.extraValueMinor)})`,
+    );
   }
   for (const card of result.excluded) {
     lines.push(`Not usable: ${card.cardName}. ${card.reason}`);
@@ -100,7 +113,12 @@ export async function handleBestPaymentMethod(
   if (!parsed.success) {
     return {
       isError: true,
-      content: [{ type: "text", text: `Invalid input:\n${z.prettifyError(parsed.error)}` }],
+      content: [
+        {
+          type: "text",
+          text: `Invalid input:\n${z.prettifyError(parsed.error)}`,
+        },
+      ],
     };
   }
   const input = parsed.data;
@@ -112,13 +130,18 @@ export async function handleBestPaymentMethod(
     // The caller gets a safe summary; the details stay in the local log.
     log(error instanceof Error ? error.message : String(error));
     const message =
-      error instanceof CardsConfigError ? error.publicMessage : "Couldn't load the card config.";
+      error instanceof CardsConfigError
+        ? error.publicMessage
+        : "Couldn't load the card config.";
     return { isError: true, content: [{ type: "text", text: message }] };
   }
 
   const capUsageMinor = input.capUsageUsd
     ? Object.fromEntries(
-        Object.entries(input.capUsageUsd).map(([key, value]) => [key, Math.round(value * 100)]),
+        Object.entries(input.capUsageUsd).map(([key, value]) => [
+          key,
+          Math.round(value * 100),
+        ]),
       )
     : undefined;
 

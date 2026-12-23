@@ -36,7 +36,9 @@ export class CardsConfigError extends Error {
 export function parseCardsConfig(text: string, path = "<inline>"): CardsConfig {
   // Checked on the raw text so comments count too: a card number in a YAML
   // comment is still a card number on disk and in backups.
-  const numberLine = text.split("\n").findIndex((line) => LONG_DIGIT_RUN.test(line));
+  const numberLine = text
+    .split("\n")
+    .findIndex((line) => LONG_DIGIT_RUN.test(line));
   if (numberLine !== -1) {
     const where = `line ${numberLine + 1}`;
     throw new CardsConfigError(
@@ -63,7 +65,11 @@ export function parseCardsConfig(text: string, path = "<inline>"): CardsConfig {
   const result = CardsConfigSchema.safeParse(raw);
   if (!result.success) {
     const places = [
-      ...new Set(result.error.issues.map((issue) => issue.path.join(".") || "(top level)")),
+      ...new Set(
+        result.error.issues.map(
+          (issue) => issue.path.join(".") || "(top level)",
+        ),
+      ),
     ];
     throw new CardsConfigError(
       `${path} has problems:\n${z.prettifyError(result.error)}`,
@@ -79,7 +85,9 @@ export function parseCardsConfig(text: string, path = "<inline>"): CardsConfig {
  * example, else the example. The path never comes from a tool call, so an
  * agent calling the tool can't point it at another file.
  */
-export function resolveCardsConfigPath(env: NodeJS.ProcessEnv = process.env): string {
+export function resolveCardsConfigPath(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
   const fromEnv = env[CARDS_CONFIG_ENV]?.trim();
   if (fromEnv) {
     return fromEnv;
@@ -89,7 +97,9 @@ export function resolveCardsConfigPath(env: NodeJS.ProcessEnv = process.env): st
     : EXAMPLE_CARDS_CONFIG_PATH;
 }
 
-export async function loadCardsConfig(path = resolveCardsConfigPath()): Promise<CardsConfig> {
+export async function loadCardsConfig(
+  path = resolveCardsConfigPath(),
+): Promise<CardsConfig> {
   let size: number;
   try {
     size = (await stat(path)).size;

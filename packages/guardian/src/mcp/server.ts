@@ -15,7 +15,10 @@ import {
  */
 async function main() {
   const configPath = resolveCardsConfigPath();
-  const server = new McpServer({ name: "comprador-guardian", version: "0.1.0" });
+  const server = new McpServer({
+    name: "comprador-guardian",
+    version: "0.1.0",
+  });
 
   server.registerTool(
     BEST_PAYMENT_METHOD_TOOL,
@@ -30,7 +33,8 @@ async function main() {
       },
     },
     // Reload on every call so edits to cards.yaml apply without a restart.
-    (input) => handleBestPaymentMethod(input, () => loadCardsConfig(configPath)),
+    (input) =>
+      handleBestPaymentMethod(input, () => loadCardsConfig(configPath)),
   );
 
   await server.connect(new StdioServerTransport());

@@ -4,7 +4,9 @@ import { type BestCardRequest, bestCardForPurchase } from "./rewards";
 import type { CardsConfigInput } from "./schema";
 import { testConfig } from "./test-config";
 
-const request = (overrides: Partial<BestCardRequest> = {}): BestCardRequest => ({
+const request = (
+  overrides: Partial<BestCardRequest> = {},
+): BestCardRequest => ({
   merchant: "Corner Cafe",
   amountMinor: 10_000,
   asOf: "2026-12-22",
@@ -12,7 +14,9 @@ const request = (overrides: Partial<BestCardRequest> = {}): BestCardRequest => (
 });
 
 const rotatingCard = (
-  rule: Partial<NonNullable<CardsConfigInput["cards"][number]["rules"]>[number]> = {},
+  rule: Partial<
+    NonNullable<CardsConfigInput["cards"][number]["rules"]>[number]
+  > = {},
 ): CardsConfigInput["cards"][number] => ({
   id: "rotating",
   name: "Rotating 5%",
@@ -47,11 +51,18 @@ describe("bestCardForPurchase", () => {
     expect(result.best?.cardId).toBe("dining");
     expect(result.best?.valueMinor).toBe(450);
     expect(result.best?.effectiveReturnPct).toBe(4.5);
-    expect(result.ranked.map((card) => card.cardId)).toEqual(["dining", "flat", "grocer"]);
+    expect(result.ranked.map((card) => card.cardId)).toEqual([
+      "dining",
+      "flat",
+      "grocer",
+    ]);
   });
 
   it("falls back to base rates for an unknown store and says so", () => {
-    const result = bestCardForPurchase(testConfig(), request({ merchant: "Mystery Shop" }));
+    const result = bestCardForPurchase(
+      testConfig(),
+      request({ merchant: "Mystery Shop" }),
+    );
 
     expect(result.merchant.id).toBeNull();
     expect(result.categorySource).toBe("unknown");
@@ -67,17 +78,31 @@ describe("bestCardForPurchase", () => {
     expect(unknown.categorySource).toBe("caller");
     expect(unknown.best?.cardId).toBe("grocer");
 
-    const disagree = bestCardForPurchase(testConfig(), request({ category: "GROCERY" }));
+    const disagree = bestCardForPurchase(
+      testConfig(),
+      request({ category: "GROCERY" }),
+    );
     expect(disagree.best?.cardId).toBe("grocer");
-    expect(disagree.notes.join(" ")).toContain("usually code Corner Cafe as DINING");
+    expect(disagree.notes.join(" ")).toContain(
+      "usually code Corner Cafe as DINING",
+    );
   });
 
   it("skips a bonus at merchants the issuer excludes", () => {
-    const result = bestCardForPurchase(testConfig(), request({ merchant: "superstore.test" }));
+    const result = bestCardForPurchase(
+      testConfig(),
+      request({ merchant: "superstore.test" }),
+    );
 
     const grocer = result.ranked.find((card) => card.cardId === "grocer");
     expect(grocer?.earn).toEqual([
-      { ruleId: null, label: "Base rate", amountMinor: 10_000, rate: 1, points: 100 },
+      {
+        ruleId: null,
+        label: "Base rate",
+        amountMinor: 10_000,
+        rate: 1,
+        points: 100,
+      },
     ]);
     expect(result.best?.cardId).toBe("flat");
   });
@@ -95,7 +120,13 @@ describe("bestCardForPurchase", () => {
 
     // $200 of cap left at 5%, the other $100 at the 1% base rate.
     expect(result.best?.earn).toEqual([
-      { ruleId: "q4", label: "5% groceries", amountMinor: 20_000, rate: 5, points: 1_000 },
+      {
+        ruleId: "q4",
+        label: "5% groceries",
+        amountMinor: 20_000,
+        rate: 5,
+        points: 1_000,
+      },
       {
         ruleId: null,
         label: "5% groceries (over the quarterly cap)",
@@ -110,7 +141,10 @@ describe("bestCardForPurchase", () => {
 
   it("says when it assumed nothing was spent toward a cap", () => {
     const config = testConfig({ cards: [rotatingCard()] });
-    const result = bestCardForPurchase(config, request({ merchant: "Fresh Market" }));
+    const result = bestCardForPurchase(
+      config,
+      request({ merchant: "Fresh Market" }),
+    );
 
     expect(result.best?.valueMinor).toBe(500);
     expect(result.best?.notes.join(" ")).toContain("Assumed nothing spent yet");
@@ -118,25 +152,45 @@ describe("bestCardForPurchase", () => {
 
   it("uses rateAfterCap once the cap is used up", () => {
     const config = testConfig({
-      cards: [rotatingCard({ cap: { amountUsd: 100, period: "month", rateAfterCap: 2 } })],
+      cards: [
+        rotatingCard({
+          cap: { amountUsd: 100, period: "month", rateAfterCap: 2 },
+        }),
+      ],
     });
     const result = bestCardForPurchase(
       config,
-      request({ merchant: "Fresh Market", capUsageMinor: { "rotating/q4": 10_000 } }),
+      request({
+        merchant: "Fresh Market",
+        capUsageMinor: { "rotating/q4": 10_000 },
+      }),
     );
 
     expect(result.best?.earn).toHaveLength(1);
-    expect(result.best?.earn[0]).toMatchObject({ ruleId: null, rate: 2, amountMinor: 10_000 });
+    expect(result.best?.earn[0]).toMatchObject({
+      ruleId: null,
+      rate: 2,
+      amountMinor: 10_000,
+    });
   });
 
   it("doesn't count a bonus you haven't activated, but suggests activating it", () => {
     const config = testConfig({
       cards: [
-        { id: "flat", name: "Flat 2%", network: "visa", currency: "cash", baseRate: 2 },
+        {
+          id: "flat",
+          name: "Flat 2%",
+          network: "visa",
+          currency: "cash",
+          baseRate: 2,
+        },
         rotatingCard({ requiresActivation: true, activated: false }),
       ],
     });
-    const result = bestCardForPurchase(config, request({ merchant: "Fresh Market" }));
+    const result = bestCardForPurchase(
+      config,
+      request({ merchant: "Fresh Market" }),
+    );
 
     expect(result.best?.cardId).toBe("flat");
     expect(result.opportunities).toEqual([
@@ -154,11 +208,20 @@ describe("bestCardForPurchase", () => {
   it("only suggests an activation that would beat the top pick", () => {
     const config = testConfig({
       cards: [
-        { id: "flat", name: "Flat 6%", network: "visa", currency: "cash", baseRate: 6 },
+        {
+          id: "flat",
+          name: "Flat 6%",
+          network: "visa",
+          currency: "cash",
+          baseRate: 6,
+        },
         rotatingCard({ requiresActivation: true, activated: false }),
       ],
     });
-    const result = bestCardForPurchase(config, request({ merchant: "Fresh Market" }));
+    const result = bestCardForPurchase(
+      config,
+      request({ merchant: "Fresh Market" }),
+    );
 
     expect(result.opportunities).toEqual([]);
   });
@@ -166,7 +229,13 @@ describe("bestCardForPurchase", () => {
   it("adds up a card's steps when judging whether they're worth it", () => {
     const config = testConfig({
       cards: [
-        { id: "flat", name: "Flat 5.5%", network: "visa", currency: "cash", baseRate: 5.5 },
+        {
+          id: "flat",
+          name: "Flat 5.5%",
+          network: "visa",
+          currency: "cash",
+          baseRate: 5.5,
+        },
         rotatingCard({ requiresActivation: true, activated: false }),
       ],
       offers: [
@@ -183,29 +252,55 @@ describe("bestCardForPurchase", () => {
     });
     const result = bestCardForPurchase(
       config,
-      request({ merchant: "Fresh Market", capUsageMinor: { "rotating/q4": 0 } }),
+      request({
+        merchant: "Fresh Market",
+        capUsageMinor: { "rotating/q4": 0 },
+      }),
     );
 
     // Flat earns $5.50. Rotating earns $1, +$4 if activated and +$1.50 for
     // the offer: neither step alone beats $5.50, but together they reach $6.50.
     expect(result.best?.cardId).toBe("flat");
-    expect(result.opportunities.map((step) => step.extraValueMinor)).toEqual([400, 150]);
+    expect(result.opportunities.map((step) => step.extraValueMinor)).toEqual([
+      400, 150,
+    ]);
   });
 
   it("only counts the best inactive bonus once", () => {
     const config = testConfig({
       cards: [
-        { id: "flat", name: "Flat 2%", network: "visa", currency: "cash", baseRate: 2 },
+        {
+          id: "flat",
+          name: "Flat 2%",
+          network: "visa",
+          currency: "cash",
+          baseRate: 2,
+        },
         {
           ...rotatingCard(),
           rules: [
-            { id: "a", label: "5% grocery", rate: 5, categories: ["GROCERY"], requiresActivation: true },
-            { id: "b", label: "3% grocery", rate: 3, categories: ["GROCERY"], requiresActivation: true },
+            {
+              id: "a",
+              label: "5% grocery",
+              rate: 5,
+              categories: ["GROCERY"],
+              requiresActivation: true,
+            },
+            {
+              id: "b",
+              label: "3% grocery",
+              rate: 3,
+              categories: ["GROCERY"],
+              requiresActivation: true,
+            },
           ],
         },
       ],
     });
-    const result = bestCardForPurchase(config, request({ merchant: "Fresh Market" }));
+    const result = bestCardForPurchase(
+      config,
+      request({ merchant: "Fresh Market" }),
+    );
 
     expect(result.opportunities).toHaveLength(1);
     expect(result.opportunities[0]?.action).toContain("5% grocery");
@@ -223,34 +318,66 @@ describe("bestCardForPurchase", () => {
 
   it("respects the dates on rotating rules", () => {
     const config = testConfig({
-      cards: [rotatingCard({ validFrom: "2026-10-01", validUntil: "2026-12-31" })],
+      cards: [
+        rotatingCard({ validFrom: "2026-10-01", validUntil: "2026-12-31" }),
+      ],
     });
 
-    const inside = bestCardForPurchase(config, request({ merchant: "Fresh Market", asOf: "2026-12-31" }));
-    const after = bestCardForPurchase(config, request({ merchant: "Fresh Market", asOf: "2027-01-01" }));
+    const inside = bestCardForPurchase(
+      config,
+      request({ merchant: "Fresh Market", asOf: "2026-12-31" }),
+    );
+    const after = bestCardForPurchase(
+      config,
+      request({ merchant: "Fresh Market", asOf: "2027-01-01" }),
+    );
 
     expect(inside.best?.valueMinor).toBe(500);
     expect(after.best?.valueMinor).toBe(100);
   });
 
   it("leaves out cards the store doesn't take", () => {
-    const result = bestCardForPurchase(testConfig(), request({ merchant: "club.test" }));
+    const result = bestCardForPurchase(
+      testConfig(),
+      request({ merchant: "club.test" }),
+    );
 
     expect(result.excluded).toEqual([
-      { cardId: "grocer", cardName: "Grocery 4x", reason: "Warehouse Club doesn't take amex." },
+      {
+        cardId: "grocer",
+        cardName: "Grocery 4x",
+        reason: "Warehouse Club doesn't take amex.",
+      },
     ]);
-    expect(result.ranked.map((card) => card.cardId)).toEqual(["flat", "dining"]);
+    expect(result.ranked.map((card) => card.cardId)).toEqual([
+      "flat",
+      "dining",
+    ]);
   });
 
   it("applies in-store network limits only to in-store purchases", () => {
     const config = testConfig();
-    const inStore = bestCardForPurchase(config, request({ merchant: "club.test", channel: "in_store" }));
-    const online = bestCardForPurchase(config, request({ merchant: "club.test", channel: "online" }));
-    const unknown = bestCardForPurchase(config, request({ merchant: "club.test" }));
+    const inStore = bestCardForPurchase(
+      config,
+      request({ merchant: "club.test", channel: "in_store" }),
+    );
+    const online = bestCardForPurchase(
+      config,
+      request({ merchant: "club.test", channel: "online" }),
+    );
+    const unknown = bestCardForPurchase(
+      config,
+      request({ merchant: "club.test" }),
+    );
 
     expect(inStore.ranked.map((card) => card.cardId)).toEqual(["flat"]);
-    expect(online.ranked.map((card) => card.cardId)).toEqual(["flat", "dining"]);
-    expect(unknown.ranked.find((card) => card.cardId === "dining")?.notes).toEqual([
+    expect(online.ranked.map((card) => card.cardId)).toEqual([
+      "flat",
+      "dining",
+    ]);
+    expect(
+      unknown.ranked.find((card) => card.cardId === "dining")?.notes,
+    ).toEqual([
       "Warehouse Club doesn't take mastercard in store; this only works online.",
     ]);
   });
@@ -265,15 +392,27 @@ describe("bestCardForPurchase", () => {
           currency: "cash",
           baseRate: 1,
           rules: [
-            { id: "web", label: "5% online grocery", rate: 5, categories: ["GROCERY"], channels: ["online"] },
+            {
+              id: "web",
+              label: "5% online grocery",
+              rate: 5,
+              categories: ["GROCERY"],
+              channels: ["online"],
+            },
           ],
         },
       ],
     });
     const market = { merchant: "Fresh Market" };
 
-    expect(bestCardForPurchase(config, request({ ...market, channel: "online" })).best?.valueMinor).toBe(500);
-    expect(bestCardForPurchase(config, request({ ...market, channel: "in_store" })).best?.valueMinor).toBe(100);
+    expect(
+      bestCardForPurchase(config, request({ ...market, channel: "online" }))
+        .best?.valueMinor,
+    ).toBe(500);
+    expect(
+      bestCardForPurchase(config, request({ ...market, channel: "in_store" }))
+        .best?.valueMinor,
+    ).toBe(100);
     const unknown = bestCardForPurchase(config, request(market));
     expect(unknown.best?.valueMinor).toBe(100);
     expect(unknown.best?.notes.join(" ")).toContain("pass a channel");
@@ -288,7 +427,14 @@ describe("bestCardForPurchase", () => {
           network: "visa",
           currency: "cash",
           baseRate: 1,
-          rules: [{ id: "cafe", label: "6% at Corner Cafe", rate: 6, merchants: ["cafe"] }],
+          rules: [
+            {
+              id: "cafe",
+              label: "6% at Corner Cafe",
+              rate: 6,
+              merchants: ["cafe"],
+            },
+          ],
         },
       ],
     });
@@ -311,36 +457,52 @@ describe("bestCardForPurchase", () => {
       }) as const;
 
     it("adds an activated offer on top of the earn rate", () => {
-      const result = bestCardForPurchase(testConfig({ offers: [offer()] }), request());
+      const result = bestCardForPurchase(
+        testConfig({ offers: [offer()] }),
+        request(),
+      );
 
       // $2 from 2% plus the $5 offer cap beats 4.5% points.
       expect(result.best?.cardId).toBe("flat");
       expect(result.best?.offers).toEqual([
-        { offerId: "cafe-offer", label: "10% back at Corner Cafe, up to $5", valueMinor: 500 },
+        {
+          offerId: "cafe-offer",
+          label: "10% back at Corner Cafe, up to $5",
+          valueMinor: 500,
+        },
       ]);
       expect(result.best?.valueMinor).toBe(700);
     });
 
     it("suggests adding an offer that isn't activated yet", () => {
-      const result = bestCardForPurchase(testConfig({ offers: [offer({ activated: false })] }), request());
+      const result = bestCardForPurchase(
+        testConfig({ offers: [offer({ activated: false })] }),
+        request(),
+      );
 
       expect(result.best?.cardId).toBe("dining");
       expect(result.opportunities).toEqual([
         {
           cardId: "flat",
           cardName: "Flat 2%",
-          action: 'Add the offer "10% back at Corner Cafe, up to $5" to Flat 2%.',
+          action:
+            'Add the offer "10% back at Corner Cafe, up to $5" to Flat 2%.',
           extraValueMinor: 500,
         },
       ]);
     });
 
     it("skips an offer below its minimum spend and says why", () => {
-      const result = bestCardForPurchase(testConfig({ offers: [offer({ minSpendUsd: 150 })] }), request());
+      const result = bestCardForPurchase(
+        testConfig({ offers: [offer({ minSpendUsd: 150 })] }),
+        request(),
+      );
       const flat = result.ranked.find((card) => card.cardId === "flat");
 
       expect(flat?.offers).toEqual([]);
-      expect(flat?.notes).toEqual(['"10% back at Corner Cafe, up to $5" needs at least $150.00.']);
+      expect(flat?.notes).toEqual([
+        '"10% back at Corner Cafe, up to $5" needs at least $150.00.',
+      ]);
     });
 
     it("ignores expired offers", () => {
@@ -349,18 +511,40 @@ describe("bestCardForPurchase", () => {
         request(),
       );
 
-      expect(result.ranked.find((card) => card.cardId === "flat")?.offers).toEqual([]);
+      expect(
+        result.ranked.find((card) => card.cardId === "flat")?.offers,
+      ).toEqual([]);
     });
 
     it("values amount-back and bonus-point offers", () => {
       const config = testConfig({
         offers: [
-          { id: "a", cardId: "flat", merchant: "cafe", kind: "amount_back", label: "$15 back", amountUsd: 15, activated: true },
-          { id: "b", cardId: "dining", merchant: "cafe", kind: "bonus_points", label: "1,000 bonus points", points: 1_000, activated: true },
+          {
+            id: "a",
+            cardId: "flat",
+            merchant: "cafe",
+            kind: "amount_back",
+            label: "$15 back",
+            amountUsd: 15,
+            activated: true,
+          },
+          {
+            id: "b",
+            cardId: "dining",
+            merchant: "cafe",
+            kind: "bonus_points",
+            label: "1,000 bonus points",
+            points: 1_000,
+            activated: true,
+          },
         ],
       });
-      const result = bestCardForPurchase(config, request({ amountMinor: 1_000 }));
-      const value = (id: string) => result.ranked.find((card) => card.cardId === id)?.valueMinor;
+      const result = bestCardForPurchase(
+        config,
+        request({ amountMinor: 1_000 }),
+      );
+      const value = (id: string) =>
+        result.ranked.find((card) => card.cardId === id)?.valueMinor;
 
       // Amount-back is capped at the purchase: $10 back, plus 20c of 2%.
       expect(value("flat")).toBe(1_020);
@@ -372,27 +556,49 @@ describe("bestCardForPurchase", () => {
   it("breaks ties the same way every time", () => {
     const config = testConfig({
       cards: [
-        { id: "b-card", name: "B", network: "visa", currency: "cash", baseRate: 2 },
-        { id: "a-card", name: "A", network: "visa", currency: "cash", baseRate: 2 },
+        {
+          id: "b-card",
+          name: "B",
+          network: "visa",
+          currency: "cash",
+          baseRate: 2,
+        },
+        {
+          id: "a-card",
+          name: "A",
+          network: "visa",
+          currency: "cash",
+          baseRate: 2,
+        },
       ],
     });
 
-    expect(bestCardForPurchase(config, request()).ranked.map((card) => card.cardId)).toEqual([
-      "a-card",
-      "b-card",
-    ]);
+    expect(
+      bestCardForPurchase(config, request()).ranked.map((card) => card.cardId),
+    ).toEqual(["a-card", "b-card"]);
   });
 
   it("flags answers that come from the example config", () => {
-    const result = bestCardForPurchase(testConfig({ example: true }), request());
+    const result = bestCardForPurchase(
+      testConfig({ example: true }),
+      request(),
+    );
     expect(result.notes[0]).toContain("example card config");
   });
 
   it("rejects bad amounts and dates", () => {
     const config = testConfig();
-    expect(() => bestCardForPurchase(config, request({ amountMinor: 0 }))).toThrow(RangeError);
-    expect(() => bestCardForPurchase(config, request({ amountMinor: 12.5 }))).toThrow(RangeError);
-    expect(() => bestCardForPurchase(config, request({ asOf: "12/22/2026" }))).toThrow(RangeError);
-    expect(() => bestCardForPurchase(config, request({ asOf: "2026-13-45" }))).toThrow(RangeError);
+    expect(() =>
+      bestCardForPurchase(config, request({ amountMinor: 0 })),
+    ).toThrow(RangeError);
+    expect(() =>
+      bestCardForPurchase(config, request({ amountMinor: 12.5 })),
+    ).toThrow(RangeError);
+    expect(() =>
+      bestCardForPurchase(config, request({ asOf: "12/22/2026" })),
+    ).toThrow(RangeError);
+    expect(() =>
+      bestCardForPurchase(config, request({ asOf: "2026-13-45" })),
+    ).toThrow(RangeError);
   });
 });

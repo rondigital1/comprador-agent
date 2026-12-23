@@ -21,7 +21,9 @@ describe("handleBestPaymentMethod", () => {
 
     expect(result.isError).toBeUndefined();
     const [summary, json] = textOf(result);
-    expect(summary).toMatch(/^Use Dining 3x: about \$1\.80 back \(4\.5%\) on \$40\.00 at Corner Cafe\./);
+    expect(summary).toMatch(
+      /^Use Dining 3x: about \$1\.80 back \(4\.5%\) on \$40\.00 at Corner Cafe\./,
+    );
     const parsed = JSON.parse(json ?? "") as BestCardResult;
     expect(parsed.asOf).toBe("2026-12-22");
     expect(parsed.amountMinor).toBe(4_000);
@@ -38,13 +40,23 @@ describe("handleBestPaymentMethod", () => {
           currency: "cash",
           baseRate: 1,
           rules: [
-            { id: "g", label: "5% grocery", rate: 5, categories: ["GROCERY"], cap: { amountUsd: 100, period: "month" } },
+            {
+              id: "g",
+              label: "5% grocery",
+              rate: 5,
+              categories: ["GROCERY"],
+              cap: { amountUsd: 100, period: "month" },
+            },
           ],
         },
       ],
     });
     const result = await handleBestPaymentMethod(
-      { merchant: "Fresh Market", amountUsd: 100, capUsageUsd: { "capped/g": 60 } },
+      {
+        merchant: "Fresh Market",
+        amountUsd: 100,
+        capUsageUsd: { "capped/g": 60 },
+      },
       async () => config,
       today,
     );
@@ -71,7 +83,11 @@ describe("handleBestPaymentMethod", () => {
   });
 
   it("rejects amounts under a cent", async () => {
-    const result = await handleBestPaymentMethod({ merchant: "x", amountUsd: 0.004 }, load, today);
+    const result = await handleBestPaymentMethod(
+      { merchant: "x", amountUsd: 0.004 },
+      load,
+      today,
+    );
     expect(result.isError).toBe(true);
   });
 
@@ -92,7 +108,9 @@ describe("handleBestPaymentMethod", () => {
       log,
     );
     expect(configError.isError).toBe(true);
-    expect(textOf(configError)).toEqual(["The card config has problems at: cards.0.baseRate."]);
+    expect(textOf(configError)).toEqual([
+      "The card config has problems at: cards.0.baseRate.",
+    ]);
 
     const other = await handleBestPaymentMethod(
       { merchant: "x", amountUsd: 5 },
@@ -130,8 +148,12 @@ describe("handleBestPaymentMethod", () => {
     );
     const summary = textOf(result)[0] ?? "";
 
-    expect(summary).toContain('Before paying: Add the offer "$20 back at Warehouse Club" to Flat 2%. (+$20.00)');
-    expect(summary).toContain("Not usable: Grocery 4x. Warehouse Club doesn't take amex.");
+    expect(summary).toContain(
+      'Before paying: Add the offer "$20 back at Warehouse Club" to Flat 2%. (+$20.00)',
+    );
+    expect(summary).toContain(
+      "Not usable: Grocery 4x. Warehouse Club doesn't take amex.",
+    );
   });
 });
 

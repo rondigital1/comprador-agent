@@ -80,10 +80,15 @@ export type BestCardResult = {
   notes: string[];
 };
 
-const isLive = (item: { validFrom?: string; validUntil?: string }, asOf: string) =>
-  (!item.validFrom || item.validFrom <= asOf) && (!item.validUntil || asOf <= item.validUntil);
+const isLive = (
+  item: { validFrom?: string; validUntil?: string },
+  asOf: string,
+) =>
+  (!item.validFrom || item.validFrom <= asOf) &&
+  (!item.validUntil || asOf <= item.validUntil);
 
-const pointsFor = (amountMinor: number, rate: number) => (amountMinor / 100) * rate;
+const pointsFor = (amountMinor: number, rate: number) =>
+  (amountMinor / 100) * rate;
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -95,7 +100,10 @@ type RuleContext = {
 };
 
 /** Whether the rule covers this purchase, ignoring activation. */
-function ruleCovers(rule: EarnRule, context: RuleContext): { covers: boolean; note?: string } {
+function ruleCovers(
+  rule: EarnRule,
+  context: RuleContext,
+): { covers: boolean; note?: string } {
   if (!isLive(rule, context.asOf)) {
     return { covers: false };
   }
@@ -103,8 +111,12 @@ function ruleCovers(rule: EarnRule, context: RuleContext): { covers: boolean; no
   if (merchantId && rule.excludeMerchants?.includes(merchantId)) {
     return { covers: false };
   }
-  const byMerchant = Boolean(merchantId && rule.merchants?.includes(merchantId));
-  const byCategory = Boolean(context.category && rule.categories?.includes(context.category));
+  const byMerchant = Boolean(
+    merchantId && rule.merchants?.includes(merchantId),
+  );
+  const byCategory = Boolean(
+    context.category && rule.categories?.includes(context.category),
+  );
   if (!byMerchant && !byCategory) {
     return { covers: false };
   }
@@ -194,7 +206,9 @@ function offerValueMinor(
   switch (offer.kind) {
     case "percent_back": {
       const raw = (amountMinor * offer.percent) / 100;
-      return offer.maxRewardMinor === undefined ? raw : Math.min(raw, offer.maxRewardMinor);
+      return offer.maxRewardMinor === undefined
+        ? raw
+        : Math.min(raw, offer.maxRewardMinor);
     }
     case "amount_back":
       return Math.min(offer.amountMinor, amountMinor);
@@ -219,7 +233,9 @@ function evaluateCard(
     : undefined;
   if (!currency) {
     // The schema rejects this; guard anyway so a hand-built config can't crash the tool.
-    throw new Error(`Card "${card.id}" uses unknown currency "${card.currency}".`);
+    throw new Error(
+      `Card "${card.id}" uses unknown currency "${card.currency}".`,
+    );
   }
   const cpp = currency.centsPerPoint;
   const notes: string[] = [];
@@ -240,7 +256,8 @@ function evaluateCard(
   };
 
   // Only one rule applies per purchase, so only the best inactive one matters.
-  let bestInactive: { rule: EarnRule; points: number; note?: string } | null = null;
+  let bestInactive: { rule: EarnRule; points: number; note?: string } | null =
+    null;
   for (const rule of card.rules) {
     const coverage = ruleCovers(rule, context);
     if (coverage.note) {
@@ -250,7 +267,12 @@ function evaluateCard(
       continue;
     }
 
-    const earned = earnForRule(card, rule, request.amountMinor, request.capUsageMinor);
+    const earned = earnForRule(
+      card,
+      rule,
+      request.amountMinor,
+      request.capUsageMinor,
+    );
     const points = earned.lines.reduce((sum, line) => sum + line.points, 0);
 
     if (rule.requiresActivation && !rule.activated) {
@@ -306,7 +328,11 @@ function evaluateCard(
         });
         continue;
       }
-      offerLines.push({ offerId: offer.id, label: offer.label, valueMinor: Math.round(value) });
+      offerLines.push({
+        offerId: offer.id,
+        label: offer.label,
+        valueMinor: Math.round(value),
+      });
     }
   }
 
@@ -322,7 +348,10 @@ function evaluateCard(
       points: round2(bestEarn.points),
       valueMinor,
       effectiveReturnPct: round2((valueMinor / request.amountMinor) * 100),
-      earn: bestEarn.lines.map((line) => ({ ...line, points: round2(line.points) })),
+      earn: bestEarn.lines.map((line) => ({
+        ...line,
+        points: round2(line.points),
+      })),
       offers: offerLines,
       notes,
     },
@@ -342,11 +371,15 @@ function worthwhileOpportunities(
 ): Opportunity[] {
   const byCard = new Map<string, Opportunity[]>();
   for (const opportunity of opportunities) {
-    byCard.set(opportunity.cardId, [...(byCard.get(opportunity.cardId) ?? []), opportunity]);
+    byCard.set(opportunity.cardId, [
+      ...(byCard.get(opportunity.cardId) ?? []),
+      opportunity,
+    ]);
   }
   return [...byCard.entries()]
     .map(([cardId, steps]) => {
-      const current = ranked.find((card) => card.cardId === cardId)?.valueMinor ?? 0;
+      const current =
+        ranked.find((card) => card.cardId === cardId)?.valueMinor ?? 0;
       const extra = steps.reduce((sum, step) => sum + step.extraValueMinor, 0);
       return { cardId, steps, total: current + extra };
     })
@@ -364,16 +397,23 @@ function checkAcceptance(
     return {};
   }
   const name = merchant.names[0];
-  if (merchant.acceptedNetworks && !merchant.acceptedNetworks.includes(card.network)) {
+  if (
+    merchant.acceptedNetworks &&
+    !merchant.acceptedNetworks.includes(card.network)
+  ) {
     return { excludedReason: `${name} doesn't take ${card.network}.` };
   }
   const inStore = merchant.acceptedNetworksInStore;
   if (inStore && !inStore.includes(card.network)) {
     if (channel === "in_store") {
-      return { excludedReason: `${name} doesn't take ${card.network} in store.` };
+      return {
+        excludedReason: `${name} doesn't take ${card.network} in store.`,
+      };
     }
     if (!channel) {
-      return { note: `${name} doesn't take ${card.network} in store; this only works online.` };
+      return {
+        note: `${name} doesn't take ${card.network} in store; this only works online.`,
+      };
     }
   }
   return {};
@@ -389,7 +429,9 @@ export function bestCardForPurchase(
   request: BestCardRequest,
 ): BestCardResult {
   if (!Number.isSafeInteger(request.amountMinor) || request.amountMinor <= 0) {
-    throw new RangeError("amountMinor must be a positive whole number of cents.");
+    throw new RangeError(
+      "amountMinor must be a positive whole number of cents.",
+    );
   }
   if (!z.iso.date().safeParse(request.asOf).success) {
     throw new RangeError("asOf must be a date in YYYY-MM-DD form.");
@@ -423,7 +465,12 @@ export function bestCardForPurchase(
     );
   }
 
-  const context: RuleContext = { merchant, category, channel: request.channel, asOf: request.asOf };
+  const context: RuleContext = {
+    merchant,
+    category,
+    channel: request.channel,
+    asOf: request.asOf,
+  };
   const ranked: CardRecommendation[] = [];
   const excluded: ExcludedCard[] = [];
   const opportunities: Opportunity[] = [];
@@ -431,7 +478,11 @@ export function bestCardForPurchase(
   for (const card of config.cards) {
     const acceptance = checkAcceptance(merchant, card, request.channel);
     if (acceptance.excludedReason) {
-      excluded.push({ cardId: card.id, cardName: card.name, reason: acceptance.excludedReason });
+      excluded.push({
+        cardId: card.id,
+        cardName: card.name,
+        reason: acceptance.excludedReason,
+      });
       continue;
     }
     const evaluated = evaluateCard(card, config, context, request);
@@ -444,19 +495,29 @@ export function bestCardForPurchase(
 
   // Equal value: the order of the config file decides, by card id, so the
   // answer never depends on how many caveats a card happens to carry.
-  ranked.sort((a, b) => b.valueMinor - a.valueMinor || a.cardId.localeCompare(b.cardId));
+  ranked.sort(
+    (a, b) => b.valueMinor - a.valueMinor || a.cardId.localeCompare(b.cardId),
+  );
 
   const best = ranked[0] ?? null;
-  const worthIt = worthwhileOpportunities(opportunities, ranked, best?.valueMinor ?? 0);
+  const worthIt = worthwhileOpportunities(
+    opportunities,
+    ranked,
+    best?.valueMinor ?? 0,
+  );
 
   const cappedKeys = new Set(
     config.cards.flatMap((card) =>
-      card.rules.filter((rule) => rule.cap).map((rule) => `${card.id}/${rule.id}`),
+      card.rules
+        .filter((rule) => rule.cap)
+        .map((rule) => `${card.id}/${rule.id}`),
     ),
   );
   for (const key of Object.keys(request.capUsageMinor ?? {})) {
     if (!cappedKeys.has(key)) {
-      notes.push(`Cap usage for "${key}" was ignored: no capped rule has that card/rule id.`);
+      notes.push(
+        `Cap usage for "${key}" was ignored: no capped rule has that card/rule id.`,
+      );
     }
   }
 

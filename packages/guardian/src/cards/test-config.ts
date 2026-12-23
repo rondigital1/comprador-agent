@@ -1,7 +1,13 @@
-import { type CardsConfig, type CardsConfigInput, CardsConfigSchema } from "./schema";
+import {
+  type CardsConfig,
+  type CardsConfigInput,
+  CardsConfigSchema,
+} from "./schema";
 
 /** A small, fictional config for tests. Override any top-level part. */
-export function testConfig(overrides: Partial<CardsConfigInput> = {}): CardsConfig {
+export function testConfig(
+  overrides: Partial<CardsConfigInput> = {},
+): CardsConfig {
   const base: CardsConfigInput = {
     version: 1,
     currencies: {
@@ -9,14 +15,22 @@ export function testConfig(overrides: Partial<CardsConfigInput> = {}): CardsConf
       pts: { name: "Test Points", centsPerPoint: 1.5 },
     },
     cards: [
-      { id: "flat", name: "Flat 2%", network: "visa", currency: "cash", baseRate: 2 },
+      {
+        id: "flat",
+        name: "Flat 2%",
+        network: "visa",
+        currency: "cash",
+        baseRate: 2,
+      },
       {
         id: "dining",
         name: "Dining 3x",
         network: "mastercard",
         currency: "pts",
         baseRate: 1,
-        rules: [{ id: "dining", label: "3x dining", rate: 3, categories: ["DINING"] }],
+        rules: [
+          { id: "dining", label: "3x dining", rate: 3, categories: ["DINING"] },
+        ],
       },
       {
         id: "grocer",
@@ -36,9 +50,24 @@ export function testConfig(overrides: Partial<CardsConfigInput> = {}): CardsConf
       },
     ],
     merchants: [
-      { id: "cafe", names: ["Corner Cafe"], domains: ["cornercafe.test"], category: "DINING" },
-      { id: "market", names: ["Fresh Market"], domains: ["freshmarket.test"], category: "GROCERY" },
-      { id: "superstore", names: ["Big Superstore"], domains: ["superstore.test"], category: "GROCERY" },
+      {
+        id: "cafe",
+        names: ["Corner Cafe"],
+        domains: ["cornercafe.test"],
+        category: "DINING",
+      },
+      {
+        id: "market",
+        names: ["Fresh Market"],
+        domains: ["freshmarket.test"],
+        category: "GROCERY",
+      },
+      {
+        id: "superstore",
+        names: ["Big Superstore"],
+        domains: ["superstore.test"],
+        category: "GROCERY",
+      },
       {
         id: "club",
         names: ["Warehouse Club"],

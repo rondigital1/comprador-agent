@@ -53,7 +53,10 @@ export function resolveMerchant(
     let best: { merchant: Merchant; length: number } | null = null;
     for (const merchant of merchants) {
       for (const domain of merchant.domains) {
-        if (hostMatchesDomain(host, domain) && (!best || domain.length > best.length)) {
+        if (
+          hostMatchesDomain(host, domain) &&
+          (!best || domain.length > best.length)
+        ) {
           best = { merchant, length: domain.length };
         }
       }
