@@ -157,8 +157,48 @@ describe("handleBestPaymentMethod", () => {
   });
 });
 
+describe("summary caveats", () => {
+  it("puts the top pick's caveats right under it", async () => {
+    const config = testConfig({
+      cards: [
+        {
+          id: "mc",
+          name: "MC 3%",
+          network: "mastercard",
+          currency: "cash",
+          baseRate: 3,
+        },
+      ],
+    });
+    const result = await handleBestPaymentMethod(
+      { merchant: "club.test", amountUsd: 100 },
+      async () => config,
+      today,
+    );
+    const lines = (textOf(result)[0] ?? "").split("\n");
+
+    expect(lines[0]).toMatch(/^Use MC 3%/);
+    expect(lines[1]).toBe(
+      "Caveat: Warehouse Club doesn't take mastercard in store; this only works online.",
+    );
+  });
+
+  it("refuses too many cap usage entries", async () => {
+    const capUsageUsd = Object.fromEntries(
+      Array.from({ length: 201 }, (_, i) => [`card/rule-${i}`, 1]),
+    );
+    const result = await handleBestPaymentMethod(
+      { merchant: "x", amountUsd: 5, capUsageUsd },
+      load,
+      today,
+    );
+    expect(result.isError).toBe(true);
+  });
+});
+
 describe("localToday", () => {
   it("formats as YYYY-MM-DD", () => {
     expect(localToday(new Date(2027, 0, 5, 12))).toBe("2027-01-05");
+    expect(localToday(new Date(2026, 11, 31, 23, 59))).toBe("2026-12-31");
   });
 });

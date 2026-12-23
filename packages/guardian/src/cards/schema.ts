@@ -5,6 +5,7 @@ import {
   PurchaseChannelSchema,
   SpendCategorySchema,
 } from "./categories";
+import { normalizeMerchantName } from "./merchant";
 
 /**
  * Schema for the card rewards config (`cards.yaml`).
@@ -155,6 +156,9 @@ export const MerchantSchema = z.strictObject({
           /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/,
           "Use a bare domain like costco.com.",
         )
+        .refine((domain) => !domain.startsWith("www."), {
+          message: 'Leave off "www."; costco.com also covers www.costco.com.',
+        })
         .refine(noLongDigits, { message: NUMBER_LIKE_MESSAGE }),
     )
     .max(20)
@@ -232,6 +236,34 @@ export const CardsConfigSchema = z
   .superRefine((config, ctx) => {
     const duplicates = (ids: string[]) =>
       ids.filter((id, index) => ids.indexOf(id) !== index);
+
+    config.merchants.forEach((merchant, index) => {
+      const all = merchant.acceptedNetworks;
+      const inStore = merchant.acceptedNetworksInStore;
+      if (all && inStore?.some((network) => !all.includes(network))) {
+        ctx.addIssue({
+          code: "custom",
+          message: `acceptedNetworksInStore for "${merchant.id}" lists a network missing from acceptedNetworks.`,
+          path: ["merchants", index, "acceptedNetworksInStore"],
+        });
+      }
+    });
+
+    const nameOwners = new Map<string, string>();
+    config.merchants.forEach((merchant, index) => {
+      for (const name of merchant.names) {
+        const key = normalizeMerchantName(name);
+        const owner = nameOwners.get(key);
+        if (owner && owner !== merchant.id) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Name "${name}" is listed for both "${owner}" and "${merchant.id}".`,
+            path: ["merchants", index, "names"],
+          });
+        }
+        nameOwners.set(key, merchant.id);
+      }
+    });
 
     const cardIds = config.cards.map((card) => card.id);
     const merchantIds = new Set(

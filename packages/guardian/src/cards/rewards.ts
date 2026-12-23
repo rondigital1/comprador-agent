@@ -90,6 +90,9 @@ const isLive = (
 const pointsFor = (amountMinor: number, rate: number) =>
   (amountMinor / 100) * rate;
 
+/** Code-point order, so ties never depend on the machine's locale. */
+const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
 type RuleContext = {
@@ -384,7 +387,7 @@ function worthwhileOpportunities(
       return { cardId, steps, total: current + extra };
     })
     .filter(({ total }) => total > bestValue)
-    .sort((a, b) => b.total - a.total || a.cardId.localeCompare(b.cardId))
+    .sort((a, b) => b.total - a.total || compareIds(a.cardId, b.cardId))
     .flatMap(({ steps }) => steps);
 }
 
@@ -435,6 +438,13 @@ export function bestCardForPurchase(
   }
   if (!z.iso.date().safeParse(request.asOf).success) {
     throw new RangeError("asOf must be a date in YYYY-MM-DD form.");
+  }
+  for (const [key, used] of Object.entries(request.capUsageMinor ?? {})) {
+    if (!Number.isFinite(used) || used < 0) {
+      throw new RangeError(
+        `capUsageMinor["${key}"] must be a number of cents, 0 or more.`,
+      );
+    }
   }
 
   const match = resolveMerchant(request.merchant, config.merchants);
@@ -493,10 +503,10 @@ export function bestCardForPurchase(
     opportunities.push(...evaluated.opportunities);
   }
 
-  // Equal value: the order of the config file decides, by card id, so the
+  // Equal value: the card id decides (plain code-point order), so the
   // answer never depends on how many caveats a card happens to carry.
   ranked.sort(
-    (a, b) => b.valueMinor - a.valueMinor || a.cardId.localeCompare(b.cardId),
+    (a, b) => b.valueMinor - a.valueMinor || compareIds(a.cardId, b.cardId),
   );
 
   const best = ranked[0] ?? null;
@@ -513,12 +523,18 @@ export function bestCardForPurchase(
         .map((rule) => `${card.id}/${rule.id}`),
     ),
   );
-  for (const key of Object.keys(request.capUsageMinor ?? {})) {
-    if (!cappedKeys.has(key)) {
-      notes.push(
-        `Cap usage for "${key}" was ignored: no capped rule has that card/rule id.`,
-      );
-    }
+  const ignored = Object.keys(request.capUsageMinor ?? {}).filter(
+    (key) => !cappedKeys.has(key),
+  );
+  if (ignored.length > 0) {
+    const shown = ignored
+      .slice(0, 10)
+      .map((key) => `"${key}"`)
+      .join(", ");
+    const more = ignored.length > 10 ? ` and ${ignored.length - 10} more` : "";
+    notes.push(
+      `Cap usage for ${shown}${more} was ignored: no capped rule has that card/rule id.`,
+    );
   }
 
   if (!best) {

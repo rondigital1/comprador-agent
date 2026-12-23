@@ -19,6 +19,8 @@ export const BEST_PAYMENT_METHOD_DESCRIPTION = [
   "It never pays and never sees card numbers.",
 ].join(" ");
 
+const MAX_CAP_USAGE_KEYS = 200;
+
 /** Tool input. Bounded so a confused or hostile caller can't send huge values. */
 export const BestPaymentMethodInputShape = {
   merchant: z
@@ -46,6 +48,9 @@ export const BestPaymentMethodInputShape = {
     ),
   capUsageUsd: z
     .record(z.string().max(130), z.number().min(0).max(10_000_000))
+    .refine((usage) => Object.keys(usage).length <= MAX_CAP_USAGE_KEYS, {
+      message: `At most ${MAX_CAP_USAGE_KEYS} entries.`,
+    })
     .optional()
     .describe(
       'Spend already counted toward capped bonuses this period, keyed "cardId/ruleId", in dollars.',
@@ -60,7 +65,12 @@ export type BestPaymentMethodInput = z.input<
 >;
 
 /** Today's date in the machine's own time zone, as YYYY-MM-DD. */
-export const localToday = (now = new Date()) => now.toLocaleDateString("en-CA");
+export const localToday = (now = new Date()) =>
+  [
+    String(now.getFullYear()).padStart(4, "0"),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
 
 const usd = (minor: number) => `$${(minor / 100).toFixed(2)}`;
 
@@ -71,6 +81,11 @@ export function summarize(result: BestCardResult): string {
     lines.push(
       `Use ${result.best.cardName}: about ${usd(result.best.valueMinor)} back (${result.best.effectiveReturnPct}%) on ${usd(result.amountMinor)} at ${where}.`,
     );
+    // The top pick's caveats come right after it: they can change whether
+    // the pick holds (an in-store network limit, an assumed cap).
+    for (const note of result.best.notes) {
+      lines.push(`Caveat: ${note}`);
+    }
     for (const runnerUp of result.ranked.slice(1, 3)) {
       lines.push(
         `Next: ${runnerUp.cardName}, ${usd(runnerUp.valueMinor)} (${runnerUp.effectiveReturnPct}%).`,

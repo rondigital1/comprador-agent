@@ -306,14 +306,46 @@ describe("bestCardForPurchase", () => {
     expect(result.opportunities[0]?.action).toContain("5% grocery");
   });
 
-  it("says when cap usage names no capped rule", () => {
+  it("says when cap usage names no capped rule, in one note", () => {
+    const usage = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [`flat/typo-${i}`, 5_000]),
+    );
     const result = bestCardForPurchase(
       testConfig(),
-      request({ capUsageMinor: { "flat/typo": 5_000 } }),
+      request({ capUsageMinor: usage }),
     );
-    expect(result.notes).toContain(
-      'Cap usage for "flat/typo" was ignored: no capped rule has that card/rule id.',
-    );
+    const ignored = result.notes.filter((note) => note.startsWith("Cap usage"));
+
+    expect(ignored).toHaveLength(1);
+    expect(ignored[0]).toContain('"flat/typo-0"');
+    expect(ignored[0]).toContain("and 2 more was ignored");
+  });
+
+  it("rejects cap usage that isn't a sensible number", () => {
+    const config = testConfig();
+    for (const used of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        bestCardForPurchase(
+          config,
+          request({ capUsageMinor: { "flat/x": used } }),
+        ),
+      ).toThrow(RangeError);
+    }
+  });
+
+  it("orders tied card ids by code point, not locale", () => {
+    const config = testConfig({
+      cards: ["ab", "a_b", "a-b"].map((id) => ({
+        id,
+        name: id,
+        network: "visa" as const,
+        currency: "cash",
+        baseRate: 2,
+      })),
+    });
+    expect(
+      bestCardForPurchase(config, request()).ranked.map((card) => card.cardId),
+    ).toEqual(["a-b", "a_b", "ab"]);
   });
 
   it("respects the dates on rotating rules", () => {

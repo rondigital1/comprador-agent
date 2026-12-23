@@ -32,6 +32,65 @@ export class CardsConfigError extends Error {
   }
 }
 
+/** Field names the schema defines; any other path segment came from the file. */
+const SCHEMA_FIELDS = new Set([
+  "version",
+  "example",
+  "currencies",
+  "cards",
+  "merchants",
+  "offers",
+  "name",
+  "centsPerPoint",
+  "id",
+  "issuer",
+  "network",
+  "currency",
+  "baseRate",
+  "rules",
+  "notes",
+  "label",
+  "rate",
+  "categories",
+  "excludeMerchants",
+  "channels",
+  "cap",
+  "amountUsd",
+  "period",
+  "rateAfterCap",
+  "requiresActivation",
+  "activated",
+  "validFrom",
+  "validUntil",
+  "names",
+  "domains",
+  "category",
+  "acceptedNetworks",
+  "acceptedNetworksInStore",
+  "cardId",
+  "merchant",
+  "kind",
+  "percent",
+  "maxRewardUsd",
+  "minSpendUsd",
+  "points",
+]);
+
+/**
+ * An issue path that is safe to show the calling agent: array positions and
+ * schema field names pass, but record keys (which are the owner's own text)
+ * become "<key>".
+ */
+const publicPath = (path: readonly PropertyKey[]) =>
+  path
+    .map((segment) =>
+      typeof segment === "number" ||
+      (typeof segment === "string" && SCHEMA_FIELDS.has(segment))
+        ? String(segment)
+        : "<key>",
+    )
+    .join(".");
+
 /** Parses config text (YAML or JSON, since JSON is valid YAML). */
 export function parseCardsConfig(text: string, path = "<inline>"): CardsConfig {
   // Checked on the raw text so comments count too: a card number in a YAML
@@ -67,7 +126,7 @@ export function parseCardsConfig(text: string, path = "<inline>"): CardsConfig {
     const places = [
       ...new Set(
         result.error.issues.map(
-          (issue) => issue.path.join(".") || "(top level)",
+          (issue) => publicPath(issue.path) || "(top level)",
         ),
       ),
     ];

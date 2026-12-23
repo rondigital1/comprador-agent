@@ -189,6 +189,36 @@ describe("CardsConfigSchema", () => {
     expect(inherited).toContain('Unknown currency "constructor".');
   });
 
+  it("refuses www. domains, in-store networks the store doesn't take, and shared names", () => {
+    const messages = issues(
+      minimal({
+        merchants: [
+          {
+            id: "a",
+            names: ["Shop"],
+            domains: ["www.shop.test"],
+            category: "OTHER",
+          },
+          {
+            id: "b",
+            names: ["shop"],
+            category: "OTHER",
+            acceptedNetworks: ["visa"],
+            acceptedNetworksInStore: ["amex"],
+          },
+        ],
+      }),
+    );
+
+    expect(messages).toEqual(
+      expect.arrayContaining([
+        'Leave off "www."; costco.com also covers www.costco.com.',
+        'acceptedNetworksInStore for "b" lists a network missing from acceptedNetworks.',
+        'Name "shop" is listed for both "a" and "b".',
+      ]),
+    );
+  });
+
   it("refuses unknown fields", () => {
     const messages = issues(
       minimal({
@@ -343,6 +373,13 @@ describe("parseCardsConfig", () => {
       "The card config has problems at: (top level).",
     );
     expect(schema.publicMessage).not.toContain("secretKey");
+
+    const recordKey = caught(
+      'version: 1\ncurrencies:\n  "My private label": { name: x, centsPerPoint: 1 }\ncards: []',
+    );
+    expect(recordKey.publicMessage).toBe(
+      "The card config has problems at: currencies.<key>.",
+    );
   });
 
   it("refuses a card number even in a comment", () => {
