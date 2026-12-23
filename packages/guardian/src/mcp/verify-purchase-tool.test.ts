@@ -141,6 +141,46 @@ describe("handleVerifyPurchase", () => {
   });
 });
 
+describe("over MCP", () => {
+  it("rejects unknown fields at the protocol layer, not only in the handler", async () => {
+    const { McpServer } =
+      await import("@modelcontextprotocol/sdk/server/mcp.js");
+    const { Client } =
+      await import("@modelcontextprotocol/sdk/client/index.js");
+    const { InMemoryTransport } =
+      await import("@modelcontextprotocol/sdk/inMemory.js");
+    const { VerifyPurchaseInputSchema } =
+      await import("./verify-purchase-tool");
+    const server = new McpServer({ name: "t", version: "0" });
+    server.registerTool(
+      "verify_purchase",
+      {
+        inputSchema: VerifyPurchaseInputSchema,
+        outputSchema: VerifyPurchaseOutputShape,
+      },
+      (input) => handleVerifyPurchase(input, deps(), {}),
+    );
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "c", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const tools = await client.listTools();
+    expect(tools.tools[0]!.inputSchema).toMatchObject({
+      additionalProperties: false,
+    });
+    const bad = await client.callTool({
+      name: "verify_purchase",
+      arguments: { url: PAGE, priceUsd: 329.99, payNow: true },
+    });
+    expect(bad.isError).toBe(true);
+    const good = await client.callTool({
+      name: "verify_purchase",
+      arguments: { url: PAGE, priceUsd: 329.99 },
+    });
+    expect(good.structuredContent).toMatchObject({ decision: "buy_elsewhere" });
+    await client.close();
+  });
+});
+
 describe("defaultVerifyDeps", () => {
   it("leaves keyed sources unconfigured without keys and keeps files under the data dir", () => {
     const wired = defaultVerifyDeps("/tmp/cards.yaml", {

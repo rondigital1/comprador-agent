@@ -94,7 +94,10 @@ export const VerifyPurchaseInputShape = {
     ),
 };
 
-const VerifyPurchaseInputSchema = z.strictObject(VerifyPurchaseInputShape);
+/** Strict: unknown fields (a "payNow" flag, say) are rejected, not dropped. */
+export const VerifyPurchaseInputSchema = z.strictObject(
+  VerifyPurchaseInputShape,
+);
 
 /** Structured output, so a host can read the verdict without parsing prose. */
 export const VerifyPurchaseOutputShape = {

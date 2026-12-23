@@ -1,5 +1,12 @@
+import {
+  lookup as dnsLookupCallback,
+  type LookupAddress,
+  type LookupOptions,
+} from "node:dns";
 import { lookup as dnsLookup } from "node:dns/promises";
+import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
+import { Readable } from "node:stream";
 
 /**
  * A small, careful HTTP GET for store pages and price APIs.
@@ -10,6 +17,10 @@ import { isIP } from "node:net";
  * addresses (checked again on every redirect), a time limit and a size limit.
  * It sends no cookies and never signs in. It names itself as an agent in the
  * User-Agent, because several stores' terms require agents to say so.
+ *
+ * In production the request goes through `pinnedFetch`, which checks the
+ * address at connect time too, so a DNS answer that changes between the
+ * check and the connection (rebinding) is refused as well.
  */
 
 export const USER_AGENT =
@@ -135,6 +146,10 @@ export function isNonPublicAddress(address: string): boolean {
     if (lower === "::" || lower === "::1") {
       return true;
     }
+    // IPv4-compatible ::a.b.c.d / ::7f00:1 (deprecated, never a public store).
+    if (/^::(?!ffff:)[0-9a-f.:]*$/.test(lower)) {
+      return true;
+    }
     const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
     if (mapped) {
       return isNonPublicAddress(mapped[1]!);
@@ -147,7 +162,10 @@ export function isNonPublicAddress(address: string): boolean {
       (first & 0xfe00) === 0xfc00 || // unique local fc00::/7
       (first & 0xffc0) === 0xfe80 || // link-local fe80::/10
       (first & 0xff00) === 0xff00 || // multicast
-      (first === 0x2001 && lower.startsWith("2001:db8")) // documentation
+      (first & 0xffc0) === 0xfec0 || // site-local fec0::/10
+      first === 0x2002 || // 6to4, can embed any IPv4 address
+      first === 0x0100 || // discard 100::/64
+      (first === 0x2001 && /^2001:(0?db8|0{0,4}):/.test(lower)) // documentation, Teredo
     );
   }
   return true;
@@ -213,17 +231,13 @@ async function readLimited(
 /**
  * GETs a URL under the rules above. Throws FetchRefusedError with a short,
  * caller-safe message on any refusal or failure.
- *
- * Known gap: the host is resolved once for the check and again by fetch, so a
- * DNS answer that changes between the two (rebinding) isn't caught. Pinning
- * the address needs a custom agent; acceptable for a single-user local tool.
  */
 export async function safeFetch(
   rawUrl: string,
   options: FetchOptions,
   deps: FetchDeps = {},
 ): Promise<FetchedDocument> {
-  const fetchImpl = deps.fetchImpl ?? fetch;
+  const fetchImpl = deps.fetchImpl ?? pinnedFetch;
   const lookup = deps.lookup ?? defaultLookup;
   const now = deps.now ?? (() => new Date());
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
@@ -231,6 +245,7 @@ export async function safeFetch(
   const signal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
   let url = checkUrlShape(rawUrl);
+  const firstHost = url.host;
   for (let hop = 0; ; hop += 1) {
     await assertPublicHost(url, lookup);
     let response: Response;
@@ -240,7 +255,8 @@ export async function safeFetch(
         redirect: "manual",
         signal,
         headers: {
-          ...options.headers,
+          // Extra headers (API keys) go to the first host only, never across a redirect.
+          ...(url.host === firstHost ? options.headers : {}),
           "user-agent": USER_AGENT,
           accept:
             options.accept === "html"
@@ -298,7 +314,8 @@ export async function safeFetch(
         : /json/.test(contentType);
     if (!wanted) {
       throw new FetchRefusedError(
-        `Expected ${options.accept === "html" ? "a web page" : "JSON"} but got ${contentType || "no content type"}.`,
+        // The header value is the server's own text, so it isn't repeated.
+        `Expected ${options.accept === "html" ? "a web page" : "JSON"} but the site sent something else.`,
         "wrong_content_type",
       );
     }
@@ -331,3 +348,78 @@ export async function safeFetch(
     };
   }
 }
+
+/** dns.lookup that refuses non-public answers, for use at connect time. */
+function guardedLookup(
+  hostname: string,
+  options: LookupOptions,
+  callback: (
+    error: NodeJS.ErrnoException | null,
+    address: string | LookupAddress[],
+    family?: number,
+  ) => void,
+): void {
+  dnsLookupCallback(hostname, { ...options, all: true }, (error, addresses) => {
+    if (error) {
+      callback(error, [], 0);
+      return;
+    }
+    const list = addresses as LookupAddress[];
+    if (
+      list.length === 0 ||
+      list.some((entry) => isNonPublicAddress(entry.address))
+    ) {
+      const refused: NodeJS.ErrnoException = new Error(
+        `${hostname} resolved to a non-public address`,
+      );
+      refused.code = "ENOTFOUND";
+      callback(refused, [], 0);
+      return;
+    }
+    if (options.all) {
+      callback(null, list);
+    } else {
+      callback(null, list[0]!.address, list[0]!.family);
+    }
+  });
+}
+
+/**
+ * A fetch-shaped GET over node:https whose connection uses guardedLookup.
+ * No redirects (safeFetch follows them itself), no cookies, no proxy.
+ */
+export const pinnedFetch: typeof fetch = (input, init) =>
+  new Promise<Response>((resolve, reject) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    const req = httpsRequest(
+      url,
+      {
+        method: "GET",
+        headers,
+        lookup: guardedLookup,
+        signal: init?.signal ?? undefined,
+      },
+      (res) => {
+        const responseHeaders = new Headers();
+        for (const [key, value] of Object.entries(res.headers)) {
+          if (Array.isArray(value))
+            value.forEach((v) => responseHeaders.append(key, v));
+          else if (value !== undefined) responseHeaders.set(key, value);
+        }
+        const status = res.statusCode ?? 502;
+        const body =
+          status === 204 || status === 304
+            ? null
+            : (Readable.toWeb(res) as ReadableStream<Uint8Array>);
+        try {
+          resolve(new Response(body, { status, headers: responseHeaders }));
+        } catch (error) {
+          res.destroy();
+          reject(error);
+        }
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });

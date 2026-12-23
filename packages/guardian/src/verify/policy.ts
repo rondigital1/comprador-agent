@@ -1,4 +1,5 @@
 import {
+  conditionInTitle,
   isComparable,
   matchOffer,
   normalizeGtin,
@@ -6,8 +7,8 @@ import {
   parseCondition,
 } from "./identity";
 import type { SaleCheck } from "./price-log";
-import { titleTokens, usd } from "./text";
-import type { DomainAge, KnownStore } from "./trust";
+import { titleTokens, untrustedText, usd } from "./text";
+import { type DomainAge, type KnownStore, registrableDomain } from "./trust";
 import type {
   CheckStatus,
   Condition,
@@ -90,6 +91,12 @@ export type PolicyInput = {
   store: {
     known: KnownStore | null;
     lookAlike: KnownStore | null;
+    /** The same brand's site for another country (amazon.co.uk). */
+    otherCountry: KnownStore | null;
+    /** Hosting platform when the shop is a subdomain of one (myshopify.com). */
+    platform: string | null;
+    /** The link is a bare IP address. */
+    ipHost: boolean;
     domainAge: DomainAge | null;
     onlyRiskyPayment: boolean;
   };
@@ -128,6 +135,7 @@ export type LandedTotal = {
 };
 
 export type Alternative = LandedTotal & {
+  host: string | null;
   match: { strength: MatchStrength; reason: string };
   condition: Condition | null;
   trusted: boolean;
@@ -163,8 +171,30 @@ export type Verdict = {
 };
 
 const DAY_MS = 86_400_000;
-const REFURB_WORDS =
-  /\b(refurbished|renewed|reconditioned|pre-?owned|open[- ]box|used)\b/i;
+
+/** Seller-name words that don't change who the seller is ("Amazon.com Services LLC"). */
+const SELLER_FILLER = new Set([
+  "com",
+  "inc",
+  "llc",
+  "ltd",
+  "co",
+  "corp",
+  "corporation",
+  "services",
+  "usa",
+  "us",
+  "the",
+]);
+
+/** "Amazon.com Services LLC" -> "amazon"; "Best Buy" -> "bestbuy". Empty when nothing is left. */
+export const sellerKey = (name: string) =>
+  titleTokens(name)
+    .filter((word) => !SELLER_FILLER.has(word))
+    .join("");
+
+/** Below this share of the price here, a "same item" offer is treated as suspect, not as savings. */
+const SUSPECT_CHEAP_RATIO = 0.6;
 
 function landed(input: {
   storeName: string;
@@ -214,8 +244,12 @@ export function decide(input: PolicyInput): Verdict {
   const reasons: Reason[] = [];
   const checks: Check[] = [];
   const notChecked: string[] = [];
-  const add = (severity: ReasonSeverity, code: string, message: string) =>
+  // Messages quote page and API text (titles, sellers, hosts), so they go
+  // through the same sanitizer as any page-sourced string.
+  const add = (severity: ReasonSeverity, code: string, rawMessage: string) => {
+    const message = untrustedText(rawMessage, 400) ?? code;
     reasons.push({ code, severity, message });
+  };
 
   const storeName = input.store.known?.name ?? input.host;
 
@@ -284,7 +318,14 @@ export function decide(input: PolicyInput): Verdict {
       add(
         "info",
         "several_offers",
-        `The page lists ${page.offerCount} offers; I compared the one for this link, or the cheapest.`,
+        `The page lists ${page.offerCount} offers; I used the one for this link, or the one priced closest to yours.`,
+      );
+    }
+    if (page.offersDifferInCondition) {
+      add(
+        "warn",
+        "mixed_condition_offers",
+        "The page sells this in more than one condition; make sure the one in your cart is the one you want.",
       );
     }
   } else if (page) {
@@ -297,11 +338,16 @@ export function decide(input: PolicyInput): Verdict {
 
   // --- Exact item: condition, identifiers, variant, seller -----------------
   const expected = request.expected;
+  if (page?.ambiguousProduct) {
+    add(
+      "warn",
+      "ambiguous_product",
+      "The page describes several different products and none is tied to this link, so I may have read the wrong one.",
+    );
+  }
   if (page) {
-    const titleSaysUsed = page.title ? REFURB_WORDS.exec(page.title) : null;
-    const titleCondition = titleSaysUsed
-      ? parseCondition(titleSaysUsed[0])
-      : null;
+    const titleSays = conditionInTitle(page.title);
+    const titleCondition = titleSays?.condition ?? null;
     const condition = page.condition;
     if (condition && condition !== expected.condition) {
       add(
@@ -315,12 +361,12 @@ export function decide(input: PolicyInput): Verdict {
       add(
         "block",
         "condition_conflict",
-        `The title says "${titleSaysUsed![0]}" though the listing data says ${condition ?? "nothing"}.`,
+        `The title says "${titleSays!.phrase}" though the listing data says ${condition ?? "nothing"}.`,
       );
       checks.push({
         name: "condition",
         status: "failed",
-        detail: `title says ${titleSaysUsed![0]}`,
+        detail: `title says ${titleSays!.phrase}`,
       });
     } else if (!condition) {
       add("warn", "condition_unknown", "The page doesn't state the condition.");
@@ -355,7 +401,18 @@ export function decide(input: PolicyInput): Verdict {
     }
     const expectedMpn = normalizeMpn(expected.mpn);
     const pageMpn = normalizeMpn(page.mpn);
-    if (expectedMpn && pageMpn && expectedMpn !== pageMpn) {
+    const mpnPrefix =
+      expectedMpn !== null &&
+      pageMpn !== null &&
+      (pageMpn.startsWith(expectedMpn) || expectedMpn.startsWith(pageMpn));
+    if (expectedMpn && pageMpn && expectedMpn !== pageMpn && mpnPrefix) {
+      // "WH1000XM5" vs "WH1000XM5/B": a colour or region suffix, not another model.
+      add(
+        "warn",
+        "mpn_suffix",
+        `The page's model number ${page.mpn} extends ${expected.mpn}; check the colour or region.`,
+      );
+    } else if (expectedMpn && pageMpn && expectedMpn !== pageMpn) {
       add(
         "block",
         "mpn_mismatch",
@@ -369,6 +426,13 @@ export function decide(input: PolicyInput): Verdict {
     }
     if (!checks.some((check) => check.name === "exact item")) {
       const confirmed = (expectedGtin && pageGtin) || (expectedMpn && pageMpn);
+      if (expectedGtin && !pageGtin) {
+        add(
+          "warn",
+          "expected_gtin_unchecked",
+          "The page has no UPC/EAN, so the one you gave couldn't be compared.",
+        );
+      }
       checks.push({
         name: "exact item",
         status: confirmed
@@ -423,29 +487,29 @@ export function decide(input: PolicyInput): Verdict {
     }
 
     const seller = page.sellerName;
-    const sellerIsStore = (name: string) => {
-      const n = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const s = storeName.toLowerCase().replace(/[^a-z0-9]/g, "");
-      return (
-        n.includes(s) ||
-        s.includes(n) ||
-        n.includes(input.host.split(".")[0]!.replace(/-/g, ""))
-      );
-    };
-    if (
-      expected.seller &&
-      seller &&
-      !titleTokens(seller)
-        .join(" ")
-        .includes(titleTokens(expected.seller).join(" "))
-    ) {
+    const storeKeys = new Set(
+      [
+        storeName,
+        input.host.split(".")[0]!,
+        ...(input.store.known?.domains.map((d) => d.split(".")[0]!) ?? []),
+      ]
+        .map(sellerKey)
+        .filter(Boolean),
+    );
+    const key = seller ? sellerKey(seller) : "";
+    const sellerIsStore = storeKeys.has(key);
+    const expectedKey = expected.seller ? sellerKey(expected.seller) : "";
+    if (seller && !key) {
+      add("warn", "seller_unreadable", "The page names a seller I can't read.");
+    }
+    if (expectedKey && key && key !== expectedKey) {
       add(
         "block",
         "seller_mismatch",
         `It's sold by "${seller}", not ${expected.seller}.`,
       );
-      checks.push({ name: "seller", status: "failed", detail: seller });
-    } else if (seller && !sellerIsStore(seller)) {
+      checks.push({ name: "seller", status: "failed", detail: seller ?? "" });
+    } else if (seller && key && !sellerIsStore) {
       add(
         input.store.known?.marketplace ? "warn" : "info",
         "third_party_seller",
@@ -456,7 +520,7 @@ export function decide(input: PolicyInput): Verdict {
         status: "warning",
         detail: `third party: ${seller}`,
       });
-    } else if (seller) {
+    } else if (seller && key) {
       checks.push({ name: "seller", status: "passed", detail: seller });
     } else {
       checks.push({
@@ -481,7 +545,16 @@ export function decide(input: PolicyInput): Verdict {
   }
 
   // --- Store trust ---------------------------------------------------------
-  if (input.store.lookAlike) {
+  // "verified" means we know who runs the store, or its domain is old enough.
+  let storeVerified = false;
+  if (input.store.ipHost) {
+    add(
+      "block",
+      "ip_host",
+      "The link is a bare IP address, not a store's domain.",
+    );
+    checks.push({ name: "store", status: "failed", detail: "IP address" });
+  } else if (input.store.lookAlike) {
     add(
       "block",
       "look_alike_domain",
@@ -493,10 +566,34 @@ export function decide(input: PolicyInput): Verdict {
       detail: `look-alike of ${input.store.lookAlike.name}`,
     });
   } else if (input.store.known) {
+    storeVerified = true;
     checks.push({
       name: "store",
       status: "passed",
       detail: `${input.store.known.name}'s own domain`,
+    });
+  } else if (input.store.otherCountry) {
+    storeVerified = true;
+    add(
+      "warn",
+      "other_country_store",
+      `${input.host} looks like ${input.store.otherCountry.name}'s site for another country; prices may not be in dollars or ship to you.`,
+    );
+    checks.push({
+      name: "store",
+      status: "warning",
+      detail: `${input.store.otherCountry.name}, another country`,
+    });
+  } else if (input.store.platform) {
+    add(
+      "warn",
+      "platform_store",
+      `This shop is a subdomain on ${input.store.platform}, where anyone can open a store, so its age can't be checked.`,
+    );
+    checks.push({
+      name: "store",
+      status: "warning",
+      detail: `shop on ${input.store.platform}`,
     });
   } else {
     const age = input.store.domainAge;
@@ -528,6 +625,7 @@ export function decide(input: PolicyInput): Verdict {
         detail: `domain ${days} days old`,
       });
     } else if (days !== null) {
+      storeVerified = true;
       add(
         "info",
         "unknown_store",
@@ -583,7 +681,13 @@ export function decide(input: PolicyInput): Verdict {
   const alternatives: Alternative[] = [];
   if (page && usdOk) {
     for (const offer of input.offers) {
-      if (offer.host && offer.host === input.host) continue;
+      // Skip this store itself, whether the source gave its domain
+      // (api.bestbuy.com on a bestbuy.com page) or only its name.
+      const sameStore = offer.host
+        ? registrableDomain(offer.host) === registrableDomain(input.host)
+        : sellerKey(offer.storeName) !== "" &&
+          sellerKey(offer.storeName) === sellerKey(storeName);
+      if (sameStore) continue;
       const match = matchOffer(page, offer);
       const total = landed({
         storeName: offer.storeName,
@@ -597,17 +701,15 @@ export function decide(input: PolicyInput): Verdict {
       });
       const allowance =
         offer.shippingMinor === null ? rules.unknownShippingAllowanceMinor : 0;
-      // Compare like with like: if here has no shipping figure, don't let a
-      // store that states shipping lose just for being honest.
-      const hereShipping =
-        here.shippingMinor === null ? (offer.shippingMinor ?? 0) : 0;
       alternatives.push({
         ...total,
+        host: offer.host,
         match,
         condition: offer.condition,
         trusted: input.isTrustedStore(offer),
-        savingsMinor:
-          here.netMinor + hereShipping - (total.netMinor + allowance),
+        // Unknown shipping here counts as free, so switching stores has to
+        // win on what is known (conservative on the "go elsewhere" path).
+        savingsMinor: here.netMinor - (total.netMinor + allowance),
         source: offer.source,
       });
     }
@@ -619,7 +721,21 @@ export function decide(input: PolicyInput): Verdict {
       isComparable(alt.match.strength) &&
       (alt.condition === null || alt.condition === expected.condition),
   );
-  const recommendable = comparable.filter((alt) => alt.trusted);
+  // Far cheaper than here for "the same item" usually means it isn't: an
+  // accessory, a used unit, a scam listing. Show it, never recommend it.
+  const suspect = (alt: Alternative) =>
+    alt.unitPriceMinor < request.priceSeenMinor * SUSPECT_CHEAP_RATIO;
+  const recommendable = comparable.filter(
+    (alt) => alt.trusted && !suspect(alt),
+  );
+  const suspicious = comparable.filter((alt) => alt.trusted && suspect(alt));
+  if (suspicious.length > 0) {
+    add(
+      "info",
+      "suspect_cheap_offer",
+      `${suspicious[0]!.storeName} lists it at ${usd(suspicious[0]!.unitPriceMinor)}, far below here; that's usually a different item or condition, so I didn't recommend it.`,
+    );
+  }
   const threshold = Math.max(
     rules.minSavingsMinor,
     Math.round(here.totalMinor * rules.minSavingsPct),
@@ -652,7 +768,9 @@ export function decide(input: PolicyInput): Verdict {
   // Too good to be true: well below the median of several stores.
   const comparableStores = new Map<string, number>();
   for (const alt of comparable) {
-    const key = alt.storeName.toLowerCase();
+    const key = alt.host
+      ? registrableDomain(alt.host)
+      : sellerKey(alt.storeName);
     comparableStores.set(
       key,
       Math.min(comparableStores.get(key) ?? Infinity, alt.unitPriceMinor),
@@ -732,6 +850,21 @@ export function decide(input: PolicyInput): Verdict {
     decision = "wait";
     headline =
       "I couldn't verify this listing; check again or give me the UPC.";
+  } else if (page.extractedFrom.length === 0) {
+    decision = "wait";
+    headline =
+      "I couldn't confirm the exact item from this page, so I can't say buy.";
+  } else if (!usdOk) {
+    decision = "wait";
+    headline = `The page isn't priced in US dollars (${page.currency}), so I couldn't compare it.`;
+  } else if (!storeVerified) {
+    decision = "wait";
+    headline =
+      "I couldn't establish that this store is trustworthy, so I can't say buy.";
+  } else if (ran.length === 0) {
+    decision = "wait";
+    headline =
+      "The listing checks out, but no price source ran, so I couldn't compare other stores.";
   } else if (
     reasons.some(
       (r) => r.code === "above_usual_price" || r.code === "out_of_stock",
@@ -764,6 +897,7 @@ export function decide(input: PolicyInput): Verdict {
         "condition_mismatch",
         "gtin_mismatch",
         "mpn_mismatch",
+        "ip_host",
       ].includes(b.code),
     )
   ) {
@@ -774,10 +908,19 @@ export function decide(input: PolicyInput): Verdict {
     hasIdentity &&
     page.condition &&
     page.extractedFrom.includes("json-ld") &&
-    (input.store.known || input.store.domainAge?.registeredAt)
+    storeVerified
   ) {
     confidence = reasons.some((r) => r.severity === "warn") ? "medium" : "high";
   } else {
+    confidence = "medium";
+  }
+  // A recommendation is only as sure as the match behind it.
+  if (
+    decision === "buy_elsewhere" &&
+    bestAlternative &&
+    bestAlternative.match.strength === "probable" &&
+    confidence === "high"
+  ) {
     confidence = "medium";
   }
 

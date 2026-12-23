@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 import type { FetchJson } from "./sources";
 import { normalizeMerchantName } from "../cards/merchant";
 
@@ -71,11 +73,60 @@ const MULTI_PART_SUFFIXES = new Set([
   "co.nz",
   "com.mx",
   "co.in",
+  "com.sg",
+  "co.za",
 ]);
+
+/**
+ * Hosting platforms where anyone can open a store on a subdomain. The
+ * platform's own domain is decades old, so its registration date says
+ * nothing about the shop; for these the shop is the subdomain.
+ */
+export const PLATFORM_SUFFIXES = [
+  "myshopify.com",
+  "square.site",
+  "wixsite.com",
+  "mybigcartel.com",
+  "bigcartel.com",
+  "weebly.com",
+  "squarespace.com",
+  "godaddysites.com",
+  "webflow.io",
+  "vercel.app",
+  "netlify.app",
+  "pages.dev",
+  "workers.dev",
+  "github.io",
+  "web.app",
+  "firebaseapp.com",
+  "herokuapp.com",
+  "blogspot.com",
+  "wordpress.com",
+  "carrd.co",
+  "storenvy.com",
+  "ecwid.com",
+  "company.site",
+];
+
+/** The platform a host is a store subdomain of, or null. */
+export function platformOf(host: string): string | null {
+  const lower = host.toLowerCase().replace(/\.$/, "");
+  return (
+    PLATFORM_SUFFIXES.find((suffix) => lower.endsWith(`.${suffix}`)) ?? null
+  );
+}
 
 /** "shop.bestbuy.com" -> "bestbuy.com", "x.amazon.co.uk" -> "amazon.co.uk". Approximate, no PSL. */
 export function registrableDomain(host: string): string {
-  const labels = host.toLowerCase().replace(/\.$/, "").split(".");
+  const lower = host.toLowerCase().replace(/\.$/, "");
+  if (isIP(lower.replace(/^\[|\]$/g, ""))) return lower;
+  const platform = platformOf(lower);
+  if (platform) {
+    // "shop.cheap-deals.myshopify.com" -> "cheap-deals.myshopify.com"
+    const rest = lower.slice(0, -platform.length - 1).split(".");
+    return `${rest.at(-1)}.${platform}`;
+  }
+  const labels = lower.split(".");
   if (labels.length <= 2) return labels.join(".");
   const lastTwo = labels.slice(-2).join(".");
   return MULTI_PART_SUFFIXES.has(lastTwo)
@@ -151,6 +202,7 @@ export function lookAlikeOf(
 ): KnownStore | null {
   const domain = registrableDomain(host);
   if (stores.some((store) => store.domains.includes(domain))) return null;
+  if (sameBrandOtherCountry(host, stores)) return null;
   const label = domain.split(".")[0] ?? "";
   // Whole words only, so "applebees.com" isn't taken for Apple but
   // "apple-deals.com" and "bestbuy.outlet-shop.com" are.
@@ -174,6 +226,63 @@ export function lookAlikeOf(
       name: "a known brand (non-Latin look-alike characters)",
       domains: [],
     };
+  }
+  return null;
+}
+
+const GENERIC_CCTLDS = new Set([
+  "co",
+  "io",
+  "ai",
+  "me",
+  "tv",
+  "cc",
+  "ly",
+  "to",
+  "gg",
+  "sh",
+  "so",
+  "st",
+  "ws",
+  "la",
+  "fm",
+  "am",
+  "nu",
+  "vc",
+  "pw",
+  "tk",
+  "ml",
+  "ga",
+  "cf",
+  "gq",
+]);
+
+/**
+ * The known store whose exact name sits on another country's domain
+ * ("amazon.co.uk", "bestbuy.ca"). That's usually the real store abroad, not
+ * an imitation: worth a warning about currency and shipping, not a block.
+ */
+export function sameBrandOtherCountry(
+  host: string,
+  stores: readonly KnownStore[],
+): KnownStore | null {
+  const domain = registrableDomain(host);
+  if (platformOf(host)) return null;
+  const [label, ...suffix] = domain.split(".");
+  // Country domains only: two-letter TLD, or a known two-part country suffix.
+  const suffixText = suffix.join(".");
+  // Two-letter TLDs sold as generic names (.co, .io, .shop-style uses) don't count.
+  if (GENERIC_CCTLDS.has(suffixText)) return null;
+  if (!/^[a-z]{2}$/.test(suffixText) && !MULTI_PART_SUFFIXES.has(suffixText))
+    return null;
+  for (const store of stores) {
+    if (
+      store.domains.some(
+        (known) => known.split(".")[0] === label && known !== domain,
+      )
+    ) {
+      return store;
+    }
   }
   return null;
 }

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { BestBuySource, parseDelivery, SerpApiShoppingSource } from "./sources";
+import {
+  BestBuySource,
+  parseDelivery,
+  safeOfferUrl,
+  searchableGtin,
+  SerpApiShoppingSource,
+} from "./sources";
 import { UPC_A } from "./test-fixtures";
 
 const AT = "2026-12-23T12:00:00.000Z";
@@ -180,8 +186,27 @@ describe("parseDelivery", () => {
     ["Free delivery", 0],
     ["$5.99 delivery", 599],
     ["Delivery by Fri", null],
+    ["Free delivery on $35+ orders", null],
     [undefined, null],
   ])("%s -> %s", (input, expected) => {
     expect(parseDelivery(input)).toBe(expected);
+  });
+});
+
+describe("offer URLs and GTIN queries", () => {
+  it("keeps only normal https URLs under 500 characters", () => {
+    expect(safeOfferUrl("https://www.walmart.com/ip/1?x=1")).toBe(
+      "https://www.walmart.com/ip/1?x=1",
+    );
+    expect(safeOfferUrl("http://x.com")).toBeNull();
+    expect(safeOfferUrl(`https://x.com/${"a".repeat(600)}`)).toBeNull();
+    expect(safeOfferUrl("https://user:pw@x.com/")).toBeNull();
+    expect(safeOfferUrl("javascript:alert(1)")).toBeNull();
+  });
+
+  it("searches UPC-A as 12 digits, EAN-8 as 8 and EAN-13 as 13", () => {
+    expect(searchableGtin(`00${UPC_A}`)).toBe(UPC_A);
+    expect(searchableGtin("00000096385074")).toBe("96385074");
+    expect(searchableGtin("04006381333931")).toBe("4006381333931");
   });
 });

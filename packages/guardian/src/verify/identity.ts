@@ -54,6 +54,80 @@ export const normalizeMpn = (value: string | null | undefined) => {
 export const normalizeBrand = (value: string | null | undefined) =>
   value ? value.toLowerCase().replace(/[^a-z0-9]/g, "") || null : null;
 
+/**
+ * Condition phrasing in a listing title. Plain "used" isn't enough ("can be
+ * used with iPhone"), so it only counts in listing forms like "(Used)",
+ * "- Used" or "Used - Like New".
+ */
+export const CONDITION_IN_TITLE =
+  /\b(renewed|refurbished|reconditioned|remanufactured|pre-?owned|open[- ]box)\b|\(\s*used[^)]*\)|[-–|]\s*used\b|\bused\s*[-–:]\s*(like new|very good|good|acceptable|fair)\b/i;
+
+/** The condition a title announces, if it announces one. */
+export function conditionInTitle(
+  title: string | null | undefined,
+): { condition: Condition; phrase: string } | null {
+  const match = title ? CONDITION_IN_TITLE.exec(title) : null;
+  if (!match) return null;
+  return {
+    condition: parseCondition(match[0]) ?? "used",
+    phrase: match[0].trim(),
+  };
+}
+
+/** Words that mark an accessory, part or multi-pack rather than the item itself. */
+const ACCESSORY_WORDS = new Set([
+  "case",
+  "cover",
+  "sleeve",
+  "skin",
+  "protector",
+  "replacement",
+  "pads",
+  "earpads",
+  "cushions",
+  "compatible",
+  "for",
+  "bundle",
+  "pack",
+  "lot",
+  "kit",
+  "strap",
+  "band",
+  "stand",
+  "mount",
+  "holder",
+  "cable",
+  "adapter",
+  "charger",
+  "dock",
+  "parts",
+  "repair",
+]);
+
+const COLOUR_WORDS = new Set([
+  "black",
+  "white",
+  "silver",
+  "gray",
+  "grey",
+  "gold",
+  "blue",
+  "red",
+  "green",
+  "pink",
+  "purple",
+  "yellow",
+  "orange",
+  "beige",
+  "brown",
+  "midnight",
+  "starlight",
+  "graphite",
+  "navy",
+  "rose",
+  "titanium",
+]);
+
 /** Maps schema.org or free-text condition to our four values. */
 export function parseCondition(value: unknown): Condition | null {
   if (typeof value !== "string") {
@@ -145,6 +219,31 @@ export function matchOffer(
       ? 0
       : pageTokens.filter((token) => offerTokens.has(token)).length /
         pageTokens.length;
+
+  const pageWords = new Set([...pageTokens, ...titleTokens(page.variant)]);
+  const offerWords = titleTokens(offer.title);
+  const accessory = offerWords.find(
+    (word) => ACCESSORY_WORDS.has(word) && !pageWords.has(word),
+  );
+  if (accessory) {
+    return {
+      strength: "weak",
+      reason: `title says "${accessory}", like an accessory or bundle`,
+    };
+  }
+  if (conditionInTitle(offer.title) && !conditionInTitle(page.title)) {
+    return { strength: "weak", reason: "title says it isn't new" };
+  }
+  const pageColours = [...pageWords].filter((word) => COLOUR_WORDS.has(word));
+  const otherColour = offerWords.find(
+    (word) => COLOUR_WORDS.has(word) && !pageWords.has(word),
+  );
+  if (pageColours.length > 0 && otherColour) {
+    return {
+      strength: "weak",
+      reason: `title names another colour (${otherColour})`,
+    };
+  }
 
   if (
     (offer.matchedBy === "gtin" || offer.matchedBy === "mpn") &&

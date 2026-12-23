@@ -64,6 +64,10 @@ export type ProductFacts = {
   extractedFrom: ("json-ld" | "microdata" | "meta")[];
   /** Number of distinct product offers on the page; more than one means we picked. */
   offerCount: number;
+  /** The page's offers aren't all the same condition (new and refurbished side by side). */
+  offersDifferInCondition: boolean;
+  /** Several different products on the page and none tied to this URL. */
+  ambiguousProduct: boolean;
   source: SourceRef;
 };
 

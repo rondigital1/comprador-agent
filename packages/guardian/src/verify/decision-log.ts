@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { resolveDataDir } from "./price-log";
@@ -12,6 +12,10 @@ import { resolveDataDir } from "./price-log";
  * line before it. Editing or deleting a past line breaks the chain, which
  * verifyChain() detects. It's the same idea as a ledger's audit trail: you can
  * always answer "why did it say Buy on Dec 23?".
+ *
+ * Appends are serialized within one server process. Two processes writing
+ * the same file (Claude Desktop and Claude Code at once) can fork the chain;
+ * verifyChain() shows where.
  */
 
 export type DecisionRecord = {
@@ -102,6 +106,7 @@ export class JsonlDecisionLog implements DecisionLog {
         encoding: "utf8",
         mode: 0o600,
       });
+      await chmod(this.path, 0o600);
       return record;
     });
     this.queue = run.catch(() => undefined);

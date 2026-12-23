@@ -54,6 +54,26 @@ const errorResult = (source: string, error: unknown): SourceResult => ({
         : "The price service failed.",
 });
 
+/** An https URL from a feed, normalized and capped, or null. */
+export function safeOfferUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2_000) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    const text = url.toString();
+    return text.length <= 500 ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The GTIN as stores index it: 12-digit UPC-A, 8-digit EAN-8, else 13/14 digits. */
+export function searchableGtin(gtin14: string): string {
+  if (gtin14.startsWith("000000")) return gtin14.slice(6);
+  if (gtin14.startsWith("00")) return gtin14.slice(2);
+  return gtin14.startsWith("0") ? gtin14.slice(1) : gtin14;
+}
+
 /** Picks the most specific search the query allows. */
 function searchTerms(
   query: OfferQuery,
@@ -62,7 +82,7 @@ function searchTerms(
   if (gtin) {
     // Google and Best Buy index UPC-A as 12 digits; drop GTIN-14 padding.
     return {
-      q: gtin.replace(/^0{1,2}/, "").padStart(12, "0"),
+      q: searchableGtin(gtin),
       matchedBy: "gtin",
     };
   }
@@ -157,19 +177,11 @@ export function parseSerpApiShopping(
     const priceMinor = parsePriceMinor(row.extracted_price ?? row.price);
     const storeName = untrustedText(row.source, 80);
     if (priceMinor === null || !storeName) continue;
-    const link =
-      typeof row.link === "string" && row.link.startsWith("https://")
-        ? row.link
-        : null;
+    const link = safeOfferUrl(row.link);
     offers.push({
       storeName,
       host: hostOf(link),
-      url:
-        link ??
-        (typeof row.product_link === "string" &&
-        row.product_link.startsWith("https://")
-          ? row.product_link
-          : null),
+      url: link ?? safeOfferUrl(row.product_link),
       title: untrustedText(row.title, 200),
       priceMinor,
       shippingMinor: parseDelivery(row.delivery ?? row.shipping),
@@ -202,7 +214,8 @@ export function parseDelivery(value: unknown): number | null {
     return null;
   }
   if (/free/i.test(value)) {
-    return 0;
+    // "Free delivery on $35+ orders" depends on the cart; treat as unknown.
+    return /\$\s?\d|over|orders|min/i.test(value) ? null : 0;
   }
   const amount = value.match(/\$\s?(\d{1,4}(?:,\d{3})*(?:\.\d{2})?)/);
   return amount ? parsePriceMinor(amount[1]) : null;
@@ -232,7 +245,10 @@ export class BestBuySource implements OfferSource {
     }
     const gtin = normalizeGtin(query.gtin);
     // A GTIN-14 that starts "00" is a 12-digit UPC-A, the form Best Buy indexes.
-    const upc = gtin?.startsWith("00") ? gtin.slice(2) : null;
+    const upc =
+      gtin?.startsWith("00") && !gtin.startsWith("000000")
+        ? gtin.slice(2)
+        : null;
     // Model numbers go into the API's path syntax, so allow only safe characters.
     const model =
       query.mpn && /^[A-Za-z0-9.-]{3,40}$/.test(query.mpn) ? query.mpn : null;
@@ -279,10 +295,7 @@ export function parseBestBuyProducts(
     const row = item as Record<string, unknown>;
     const priceMinor = parsePriceMinor(row.salePrice ?? row.regularPrice);
     if (priceMinor === null) continue;
-    const url =
-      typeof row.url === "string" && row.url.startsWith("https://")
-        ? row.url
-        : null;
+    const url = safeOfferUrl(row.url);
     const shipping =
       row.freeShipping === true
         ? 0

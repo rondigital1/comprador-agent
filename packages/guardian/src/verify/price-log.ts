@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, stat } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -78,8 +78,10 @@ export class JsonlPriceLog implements PriceHistory {
     try {
       const info = await stat(this.path);
       if (info.size > MAX_LOG_BYTES) {
-        // A log this big needs a real index; until then, don't load it whole.
-        return [];
+        // A log this big needs a real index; say so rather than read it as empty.
+        throw new Error(
+          `${this.path} is over ${MAX_LOG_BYTES} bytes; rotate it to keep the real-sale test working.`,
+        );
       }
       text = await readFile(this.path, "utf8");
     } catch (error) {
@@ -105,6 +107,8 @@ export class JsonlPriceLog implements PriceHistory {
     const text =
       observations.map((row) => JSON.stringify(row)).join("\n") + "\n";
     await appendFile(this.path, text, { encoding: "utf8", mode: 0o600 });
+    // mode applies only on create; tighten a file that already existed.
+    await chmod(this.path, 0o600);
   }
 }
 
@@ -205,7 +209,7 @@ export function checkSale(input: {
     const ownStore = rows.filter((row) => row.host === input.host);
     const ownTimes = ownStore.map((row) => Date.parse(row.at));
     const ownSpan = ownTimes.length
-      ? (Math.max(...ownTimes) - Math.min(...ownTimes)) / DAY_MS
+      ? Math.floor((Math.max(...ownTimes) - Math.min(...ownTimes)) / DAY_MS)
       : 0;
     if (
       ownStore.length >= rules.minObservations &&

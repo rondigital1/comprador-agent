@@ -111,17 +111,19 @@ export function jsonLdNodes(html: string): JsonObject[] {
         continue;
       }
     }
-    const stack: Json[] = [parsed];
+    // Breadth-first in document order, so the page's main Product (which
+    // stores put first) comes before related-product markup.
+    const queue: Json[] = [parsed];
     let visited = 0;
-    while (stack.length > 0 && visited < 5_000) {
+    while (queue.length > 0 && visited < 5_000) {
       visited += 1;
-      const item = stack.pop();
+      const item = queue.shift();
       if (Array.isArray(item)) {
-        stack.push(...item);
+        queue.unshift(...item);
       } else if (isObject(item)) {
         nodes.push(item);
         if (item["@graph"] !== undefined) {
-          stack.push(item["@graph"]);
+          queue.unshift(item["@graph"]);
         }
       }
     }
@@ -282,35 +284,60 @@ function metaTags(html: string): Map<string, string> {
   return tags;
 }
 
-const firstString = (...values: (Json | undefined)[]) => {
-  for (const value of values) {
-    if (typeof value === "string" || typeof value === "number") {
-      return String(value);
-    }
-  }
-  return null;
+/** Reads product facts from a store page's HTML. Never throws on bad markup. */
+const pointsAt = (node: JsonObject, pageUrl: string) =>
+  [
+    node.url,
+    node["@id"],
+    ...asArray(node.offers)
+      .filter(isObject)
+      .map((o) => o.url),
+  ]
+    .filter((value): value is string => typeof value === "string")
+    .some((value) => sameUrl(value, pageUrl));
+
+export type ExtractOptions = {
+  /**
+   * When the page lists several offers and none is tied to this URL, pick the
+   * one priced closest to this (the price the shopper sees), so condition,
+   * seller and shipping come from the offer they're buying.
+   */
+  preferPriceMinor?: number;
 };
 
-/** Reads product facts from a store page's HTML. Never throws on bad markup. */
 export function extractProductFacts(
   html: string,
   pageUrl: string,
   observedAt: string,
+  options: ExtractOptions = {},
 ): ProductFacts {
   const source: SourceRef = { kind: "page", url: pageUrl, observedAt };
   const nodes = jsonLdNodes(html);
   const extractedFrom: ProductFacts["extractedFrom"] = [];
 
-  let product: JsonObject | null = null;
   let group: JsonObject | null = null;
+  const products: JsonObject[] = [];
   for (const node of nodes) {
     const types = typesOf(node);
-    if (types.includes("productgroup") && !group) {
-      group = node;
-    } else if (types.includes("product") && !product) {
-      product = node;
+    if (types.includes("productgroup")) {
+      group ??= node;
+    } else if (types.includes("product")) {
+      products.push(node);
     }
   }
+  // Prefer the Product that names this URL; otherwise the first one.
+  const urlMatched = products.find((node) => pointsAt(node, pageUrl)) ?? null;
+  let product: JsonObject | null = urlMatched ?? products[0] ?? null;
+  const distinctProducts = new Set(
+    products.map((node) =>
+      JSON.stringify([
+        node.name ?? null,
+        node.sku ?? null,
+        node.gtin13 ?? node.gtin12 ?? node.gtin ?? null,
+      ]),
+    ),
+  ).size;
+  const ambiguous = !group && !urlMatched && distinctProducts > 1;
   if (group) {
     const variant = pickVariant(group, pageUrl);
     if (variant) {
@@ -329,12 +356,27 @@ export function extractProductFacts(
     ? asArray(product.offers).filter(isObject).flatMap(readOffer)
     : [];
   const priced = offers.filter((offer) => offer.priceMinor !== null);
+  const target = options.preferPriceMinor;
   const offer =
     priced.find((candidate) => sameUrl(candidate.url, pageUrl)) ??
     (priced.length === 1 ? priced[0] : undefined) ??
-    // Several offers and none tied to this URL: take the cheapest, and the
-    // verdict notes that the page listed more than one.
-    [...priced].sort((a, b) => a.priceMinor! - b.priceMinor!)[0];
+    // Several offers and none tied to this URL: take the one closest to the
+    // price you see (or the cheapest), and the verdict notes there were several.
+    [...priced].sort((a, b) =>
+      target === undefined
+        ? a.priceMinor! - b.priceMinor!
+        : Math.abs(a.priceMinor! - target) - Math.abs(b.priceMinor! - target) ||
+          a.priceMinor! - b.priceMinor!,
+    )[0];
+  const conditions = new Set(
+    priced.map((candidate) => candidate.condition).filter(Boolean),
+  );
+  const aggregateCount = product
+    ? asArray(product.offers)
+        .filter(isObject)
+        .map((o) => (typeof o.offerCount === "number" ? o.offerCount : 0))
+        .reduce((a, b) => Math.max(a, b), 0)
+    : 0;
 
   if (product) {
     extractedFrom.push("json-ld");
@@ -372,13 +414,15 @@ export function extractProductFacts(
         ? untrustedText(meta.get("product:brand") ?? meta.get("og:brand"), 120)
         : null),
     gtin: normalizeGtin(
-      firstString(
+      [
         product?.gtin14,
         product?.gtin13,
         product?.gtin12,
         product?.gtin8,
         product?.gtin,
-      ) ??
+      ]
+        .map((value) => normalizeGtin(value))
+        .find((value) => value !== null) ??
         (usedMeta
           ? (meta.get("product:upc") ??
             meta.get("product:ean") ??
@@ -426,7 +470,9 @@ export function extractProductFacts(
     shippingMinor: offer?.shippingMinor ?? null,
     acceptedPaymentMethods: offer?.paymentMethods ?? [],
     extractedFrom,
-    offerCount: priced.length,
+    offerCount: Math.max(priced.length, aggregateCount),
+    offersDifferInCondition: conditions.size > 1,
+    ambiguousProduct: ambiguous,
     source: {
       ...source,
       kind: extractedFrom.length ? `page:${extractedFrom.join("+")}` : "page",

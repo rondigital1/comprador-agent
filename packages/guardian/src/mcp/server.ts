@@ -13,7 +13,7 @@ import {
   handleVerifyPurchase,
   VERIFY_PURCHASE_DESCRIPTION,
   VERIFY_PURCHASE_TOOL,
-  VerifyPurchaseInputShape,
+  VerifyPurchaseInputSchema,
   VerifyPurchaseOutputShape,
 } from "./verify-purchase-tool";
 
@@ -54,7 +54,7 @@ async function main() {
     {
       title: "Check a purchase before paying",
       description: VERIFY_PURCHASE_DESCRIPTION,
-      inputSchema: VerifyPurchaseInputShape,
+      inputSchema: VerifyPurchaseInputSchema,
       outputSchema: VerifyPurchaseOutputShape,
       annotations: {
         // Reads the web, writes nothing outside this machine's own logs.

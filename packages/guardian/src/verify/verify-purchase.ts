@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 import { bestCardForPurchase } from "../cards/rewards";
 import type { CardsConfig } from "../cards/schema";
 import {
@@ -25,7 +27,7 @@ import {
   type Verdict,
 } from "./policy";
 import type { FetchJson, OfferSource, SourceResult } from "./sources";
-import { hostOf } from "./text";
+import { hostOf, untrustedText } from "./text";
 import {
   type DomainAge,
   type DomainAgeLookup,
@@ -34,7 +36,9 @@ import {
   type KnownStore,
   lookAlikeOf,
   onlyRiskyPayment,
+  platformOf,
   registrableDomain,
+  sameBrandOtherCountry,
 } from "./trust";
 import type { Condition, ProductFacts, SourceRef, StoreOffer } from "./types";
 
@@ -125,46 +129,69 @@ export async function verifyPurchase(
     cardsNote = "Best card: no card config, so card rewards weren't counted.";
   }
   const stores = storesWith(cards, deps.knownStores ?? KNOWN_STORES);
-  const known = findKnownStore(host, null, stores);
-  const lookAlike = known ? null : lookAlikeOf(host, stores);
+  const pageOutcome = await deps.fetchHtml(url).then(
+    (doc) => ({ doc: doc as typeof doc | null, error: null as string | null }),
+    (error: unknown) => ({
+      doc: null,
+      error:
+        error instanceof FetchRefusedError
+          ? error.message
+          : "the page couldn't be loaded",
+    }),
+  );
 
-  // The page and the domain age don't depend on each other.
-  const [pageOutcome, domainAge] = await Promise.all([
-    deps.fetchHtml(url).then(
-      (doc) => ({ doc, error: null as string | null }),
-      (error: unknown) => ({
-        doc: null,
-        error:
-          error instanceof FetchRefusedError
-            ? error.message
-            : "the page couldn't be loaded",
-      }),
-    ),
-    known || lookAlike
-      ? Promise.resolve<DomainAge | null>(null)
-      : deps.domainAge
-          .lookup(registrableDomain(host), deps.fetchJson)
-          .catch(() => null),
-  ]);
-
-  let page: ProductFacts | null = null;
+  // Affiliate and short links redirect to the real store. Judge the store by
+  // where the page actually is, but accept a jump to another domain only when
+  // it lands on a store we know.
+  let pageUrl = url;
+  let redirectNote: string | null = null;
   if (pageOutcome.doc) {
-    // A redirect to another domain means the link wasn't what it looked like.
     const finalHost = hostOf(pageOutcome.doc.url);
     if (finalHost && registrableDomain(finalHost) !== registrableDomain(host)) {
-      pageOutcome.error = `the link redirected to ${finalHost}`;
-    } else {
-      page = extractProductFacts(
-        pageOutcome.doc.body,
-        url,
-        pageOutcome.doc.fetchedAt,
-      );
+      const landedOn = findKnownStore(finalHost, null, stores);
+      if (landedOn) {
+        pageUrl = pageOutcome.doc.url;
+        redirectNote = `The link redirected to ${landedOn.name} (${finalHost}); I checked that page.`;
+      } else {
+        pageOutcome.error = `the link redirected to ${untrustedText(finalHost, 80)}`;
+        pageOutcome.doc = null;
+      }
     }
   }
+  const pageHost = hostOf(pageUrl)!;
+  const bareHost = pageHost.replace(/^\[|\]$/g, "");
+  const ipHost = isIP(bareHost) !== 0;
+  const known = ipHost ? null : findKnownStore(pageHost, null, stores);
+  const lookAlike = known || ipHost ? null : lookAlikeOf(pageHost, stores);
+  const otherCountry =
+    known || lookAlike || ipHost
+      ? null
+      : sameBrandOtherCountry(pageHost, stores);
+  const platform = platformOf(pageHost);
+  const domainAge =
+    known || lookAlike || otherCountry || platform || ipHost
+      ? null
+      : await deps.domainAge
+          .lookup(registrableDomain(pageHost), deps.fetchJson)
+          .catch(() => null);
 
+  const page: ProductFacts | null = pageOutcome.doc
+    ? extractProductFacts(
+        pageOutcome.doc.body,
+        pageUrl,
+        pageOutcome.doc.fetchedAt,
+        {
+          preferPriceMinor: request.priceSeenMinor,
+        },
+      )
+    : null;
+
+  // On an ambiguous page the identifiers may belong to a related product, so
+  // search only by what you gave.
+  const trustIds = page !== null && !page.ambiguousProduct;
   const query = {
-    gtin: page?.gtin ?? request.expected.gtin ?? null,
-    mpn: page?.mpn ?? request.expected.mpn ?? null,
+    gtin: (trustIds ? page.gtin : null) ?? request.expected.gtin ?? null,
+    mpn: (trustIds ? page.mpn : null) ?? request.expected.mpn ?? null,
     brand: page?.brand ?? null,
     title: page?.title ?? null,
   };
@@ -190,7 +217,10 @@ export async function verifyPurchase(
         }));
   const offers: StoreOffer[] = sourceResults.flatMap((result) => result.offers);
 
-  const itemKey = itemKeyFor(page?.gtin ?? request.expected.gtin ?? null, url);
+  const itemKey = itemKeyFor(
+    (trustIds ? page.gtin : null) ?? request.expected.gtin ?? null,
+    pageUrl,
+  );
   let history: PriceObservation[] = [];
   try {
     history = await deps.priceHistory.read(itemKey);
@@ -205,7 +235,7 @@ export async function verifyPurchase(
         priceMinor: request.priceSeenMinor,
         claimedWasPriceMinor: page.claimedWasPriceMinor,
         condition: request.expected.condition,
-        host,
+        host: pageHost,
         now,
       })
     : null;
@@ -233,8 +263,8 @@ export async function verifyPurchase(
   };
 
   const verdict = decide({
-    request: { ...request, url },
-    host,
+    request: { ...request, url: pageUrl },
+    host: pageHost,
     page,
     pageError: pageOutcome.error,
     offers,
@@ -247,6 +277,9 @@ export async function verifyPurchase(
     store: {
       known,
       lookAlike,
+      otherCountry,
+      platform,
+      ipHost,
       domainAge,
       onlyRiskyPayment: page
         ? onlyRiskyPayment(page.acceptedPaymentMethods)
@@ -260,6 +293,16 @@ export async function verifyPurchase(
     rules: deps.rules,
   });
   if (cardsNote) verdict.notChecked.unshift(cardsNote);
+  if (redirectNote)
+    verdict.reasons.push({
+      code: "redirected",
+      severity: "info",
+      message: redirectNote,
+    });
+
+  const isTrusted = (offer: StoreOffer) =>
+    findKnownStore(offer.host, offer.storeName, stores) !== null &&
+    !(offer.host && lookAlikeOf(offer.host, stores));
 
   // Record what was seen, after deciding, so this check never counts as its own history.
   const observations: PriceObservation[] = [];
@@ -267,14 +310,16 @@ export async function verifyPurchase(
     observations.push({
       at: now.toISOString(),
       itemKey,
-      host,
+      host: pageHost,
       storeName: verdict.here.storeName,
       priceMinor: page.priceMinor ?? request.priceSeenMinor,
       condition: page.condition,
       origin: "page",
     });
     for (const offer of offers) {
-      if (isComparable(matchOffer(page, offer).strength)) {
+      // Only trusted stores feed your history, so a junk listing can't drag
+      // the "usual price" down.
+      if (isTrusted(offer) && isComparable(matchOffer(page, offer).strength)) {
         observations.push({
           at: offer.source.observedAt,
           itemKey,
@@ -305,7 +350,7 @@ export async function verifyPurchase(
   try {
     const record = await deps.decisionLog.append({
       at: now.toISOString(),
-      url,
+      url: pageUrl,
       decision: verdict.decision,
       confidence: verdict.confidence,
       reasonCodes: verdict.reasons.map((reason) => reason.code),

@@ -536,3 +536,312 @@ describe("verifyPurchase: records", () => {
     expect(priceHistory.rows).toEqual([]);
   });
 });
+
+describe("verifyPurchase: review regressions", () => {
+  const SONY = "Sony WH-1000XM5 Wireless Headphones Black";
+  const pageNoIds = pageHtml([
+    productLd(
+      { name: SONY, gtin12: undefined, mpn: undefined },
+      { price: "349.99" },
+    ),
+  ]);
+  const titleOffer = (title: string, priceMinor: number) =>
+    offer({ title, priceMinor, gtin: null, matchedBy: "gtin" });
+
+  it.each([
+    ["an accessory", `${SONY} Replacement Ear Pads`, 1_599],
+    ["a renewed unit", `${SONY} (Renewed)`, 24_999],
+    ["another colour", "Sony WH-1000XM5 Wireless Headphones Silver", 29_999],
+  ])(
+    "never recommends %s found by a UPC search",
+    async (_label, title, price) => {
+      const { deps } = setup({
+        pages: { [PAGE]: pageNoIds },
+        offers: [titleOffer(title, price)],
+      });
+      const { verdict } = await verifyPurchase(
+        request({ priceSeenMinor: 34_999 }),
+        deps,
+      );
+      expect(verdict.decision).not.toBe("buy_elsewhere");
+      expect(verdict.alternatives[0]!.match.strength).toBe("weak");
+    },
+  );
+
+  it("recommends a probable title match only at medium confidence, and never a suspiciously cheap one", async () => {
+    const fair = setup({
+      pages: { [PAGE]: pageNoIds },
+      offers: [titleOffer(SONY, 29_999)],
+    });
+    const ok = await verifyPurchase(
+      request({ priceSeenMinor: 34_999 }),
+      fair.deps,
+    );
+    expect(ok.verdict).toMatchObject({
+      decision: "buy_elsewhere",
+      confidence: expect.stringMatching(/medium|low/),
+    });
+
+    const cheap = setup({
+      pages: { [PAGE]: pageNoIds },
+      offers: [titleOffer(SONY, 9_999)],
+    });
+    const suspect = await verifyPurchase(
+      request({ priceSeenMinor: 34_999 }),
+      cheap.deps,
+    );
+    expect(suspect.verdict.decision).toBe("buy_here");
+    expect(codes(suspect.verdict.reasons)).toContain("suspect_cheap_offer");
+  });
+
+  it("reads the main Product first in an @graph with related products", async () => {
+    const html = pageHtml([
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          productLd(),
+          {
+            "@type": "Product",
+            name: "Related cable",
+            gtin13: "4006381333931",
+            offers: { "@type": "Offer", price: 5, priceCurrency: "USD" },
+          },
+        ],
+      },
+    ]);
+    const { deps } = setup({ pages: { [PAGE]: html } });
+    const { verdict } = await verifyPurchase(
+      request({ expected: { condition: "new", gtin: UPC_A } }),
+      deps,
+    );
+    expect(verdict.product).toMatchObject({
+      title: "Sony WH-1000XM5 Wireless Noise Canceling Headphones, Black",
+      gtin: `00${UPC_A}`,
+    });
+    expect(verdict.decision).toBe("buy_here");
+  });
+
+  it("doesn't take a platform's age as the shop's", async () => {
+    const { deps, domainLookups } = setup({
+      offers: [offer({ priceMinor: 40_000, gtin: UPC_A })],
+      registeredAt: "2006-01-01T00:00:00Z",
+    });
+    const { verdict } = await verifyPurchase(
+      request({ url: "https://cheap-deals.myshopify.com/products/xm5" }),
+      deps,
+    );
+    expect(domainLookups).toEqual([]);
+    expect(codes(verdict.reasons)).toContain("platform_store");
+    expect(verdict.decision).toBe("wait");
+  });
+
+  it("blocks a bare IP address", async () => {
+    const { deps } = setup();
+    const { verdict } = await verifyPurchase(
+      request({ url: "https://93.184.216.34/p" }),
+      deps,
+    );
+    expect(codes(verdict.reasons)).toContain("ip_host");
+    expect(verdict.decision).toBe("block");
+  });
+
+  it("warns, not blocks, on a big store's other-country site", async () => {
+    const { deps } = setup({
+      offers: [offer({ priceMinor: 40_000, gtin: UPC_A })],
+    });
+    const { verdict } = await verifyPurchase(
+      request({ url: "https://www.amazon.co.uk/dp/B09XS7JWHH" }),
+      deps,
+    );
+    expect(verdict.decision).not.toBe("block");
+    expect(codes(verdict.reasons)).toContain("other_country_store");
+  });
+
+  it.each([
+    [
+      "no structured data",
+      { pages: { [PAGE]: "<html><body>Hi</body></html>" } },
+      {},
+    ],
+    [
+      "no price source ran",
+      { offers: [] as StoreOffer[], noSources: true },
+      {},
+    ],
+    [
+      "a 200-day-old unknown store",
+      { registeredAt: "2026-06-06T00:00:00Z" },
+      { url: "https://newish-shop.com/p" },
+    ],
+    [
+      "an unknown store with no registration date",
+      { registeredAt: null },
+      { url: "https://mystery-shop.com/p" },
+    ],
+  ])("waits instead of saying buy when %s", async (_label, harness, req) => {
+    const { deps } = setup(harness as Harness);
+    if ((harness as { noSources?: boolean }).noSources) deps.sources = [];
+    const { verdict } = await verifyPurchase(request(req), deps);
+    expect(verdict.decision).toBe("wait");
+  });
+
+  it("waits when the page isn't priced in dollars", async () => {
+    const html = pageHtml([productLd({}, { priceCurrency: "EUR" })]);
+    const { deps } = setup({ pages: { [PAGE]: html } });
+    const { verdict } = await verifyPurchase(request(), deps);
+    expect(verdict.decision).toBe("wait");
+    expect(codes(verdict.reasons)).toContain("currency");
+  });
+
+  it("waits when out of stock and nothing beats it", async () => {
+    const html = pageHtml([
+      productLd({}, { availability: "https://schema.org/OutOfStock" }),
+    ]);
+    const { deps } = setup({ pages: { [PAGE]: html } });
+    expect((await verifyPurchase(request(), deps)).verdict.decision).toBe(
+      "wait",
+    );
+  });
+
+  it("matches sellers by name, not by substring", async () => {
+    const run = async (seller: string, expectedSeller?: string) => {
+      const html = pageHtml([productLd({}, { seller: { name: seller } })]);
+      const { deps } = setup({ pages: { [PAGE]: html } });
+      return (
+        await verifyPurchase(
+          request({ expected: { condition: "new", seller: expectedSeller } }),
+          deps,
+        )
+      ).verdict;
+    };
+    expect(codes((await run("BestBuy", "Best Buy")).reasons)).not.toContain(
+      "seller_mismatch",
+    );
+    expect(
+      codes((await run("Best Buy Marketplace Deals", "Best Buy")).reasons),
+    ).toContain("seller_mismatch");
+    expect(codes((await run("Best Buy Marketplace Deals")).reasons)).toContain(
+      "third_party_seller",
+    );
+    expect(codes((await run("★★★")).reasons)).toContain("seller_unreadable");
+  });
+
+  it("warns rather than blocks on a model-number suffix", async () => {
+    const { deps } = setup();
+    const { verdict } = await verifyPurchase(
+      request({ expected: { condition: "new", mpn: "WH-1000XM5" } }),
+      deps,
+    );
+    expect(verdict.decision).not.toBe("block");
+    expect(codes(verdict.reasons)).toContain("mpn_suffix");
+    const other = setup();
+    const blocked = await verifyPurchase(
+      request({ expected: { condition: "new", mpn: "WH-1000XM4" } }),
+      other.deps,
+    );
+    expect(codes(blocked.verdict.reasons)).toContain("mpn_mismatch");
+  });
+
+  it("doesn't read 'can be used with' as a used listing", async () => {
+    const html = pageHtml([
+      productLd({ name: "Anker USB-C Charger, Can Be Used with iPhone 15" }),
+    ]);
+    const { deps } = setup({ pages: { [PAGE]: html } });
+    const { verdict } = await verifyPurchase(request(), deps);
+    expect(codes(verdict.reasons)).not.toContain("condition_conflict");
+  });
+
+  it("doesn't credit this store with the other store's shipping when its own is unknown", async () => {
+    const html = pageHtml([productLd({}, { shippingDetails: undefined })]);
+    const { deps } = setup({
+      pages: { [PAGE]: html },
+      offers: [
+        offer({ priceMinor: 30_999, shippingMinor: 2_500, gtin: UPC_A }),
+      ],
+      cards: null,
+    });
+    const { verdict } = await verifyPurchase(request(), deps);
+    expect(verdict.decision).toBe("buy_here");
+    expect(verdict.alternatives[0]!.savingsMinor).toBe(32_999 - 33_499);
+  });
+
+  it("reads condition from the offer priced like yours on a mixed page", async () => {
+    const html = pageHtml([
+      productLd({
+        offers: [
+          {
+            "@type": "Offer",
+            price: 500,
+            priceCurrency: "USD",
+            itemCondition: "https://schema.org/NewCondition",
+          },
+          {
+            "@type": "Offer",
+            price: 350,
+            priceCurrency: "USD",
+            itemCondition: "https://schema.org/RefurbishedCondition",
+          },
+        ],
+      }),
+    ]);
+    const { deps } = setup({ pages: { [PAGE]: html } });
+    const { verdict } = await verifyPurchase(
+      request({ priceSeenMinor: 50_000 }),
+      deps,
+    );
+    expect(verdict.product.condition).toBe("new");
+    expect(codes(verdict.reasons)).toContain("mixed_condition_offers");
+    expect(verdict.decision).not.toBe("block");
+  });
+
+  it("follows an affiliate redirect to a known store", async () => {
+    const affiliate = "https://bestbuy.7tiv.net/c/123/xyz";
+    const { deps } = setup({
+      pages: {
+        [affiliate]: { redirectTo: PAGE, html: pageHtml([productLd()]) },
+      },
+      offers: [offer({ priceMinor: 32_999, gtin: UPC_A })],
+    });
+    const { verdict } = await verifyPurchase(request({ url: affiliate }), deps);
+    expect(verdict.decision).toBe("buy_here");
+    expect(codes(verdict.reasons)).toContain("redirected");
+  });
+
+  it("doesn't recommend this same store from an API host or a name-only offer", async () => {
+    const { deps } = setup({
+      offers: [
+        offer({
+          storeName: "Best Buy",
+          host: "api.bestbuy.com",
+          url: "https://api.bestbuy.com/click/-/1/pdp",
+          priceMinor: 25_000,
+          gtin: UPC_A,
+        }),
+        offer({
+          storeName: "Best Buy",
+          host: null,
+          url: null,
+          priceMinor: 25_000,
+          gtin: UPC_A,
+        }),
+      ],
+    });
+    const { verdict } = await verifyPurchase(request(), deps);
+    expect(verdict.alternatives).toEqual([]);
+  });
+
+  it("keeps untrusted stores out of your price history", async () => {
+    const { deps, priceHistory } = setup({
+      offers: [
+        offer({
+          storeName: "Cheapo",
+          host: "cheapo-deals.net",
+          priceMinor: 20_000,
+          gtin: UPC_A,
+        }),
+      ],
+    });
+    await verifyPurchase(request(), deps);
+    expect(priceHistory.rows.map((row) => row.origin)).toEqual(["page"]);
+  });
+});
