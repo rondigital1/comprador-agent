@@ -8,16 +8,27 @@ import {
   BestPaymentMethodInputShape,
   handleBestPaymentMethod,
 } from "./best-payment-method";
+import {
+  defaultVerifyDeps,
+  handleVerifyPurchase,
+  VERIFY_PURCHASE_DESCRIPTION,
+  VERIFY_PURCHASE_TOOL,
+  VerifyPurchaseInputSchema,
+  VerifyPurchaseOutputShape,
+} from "./verify-purchase-tool";
 
 /**
  * Stdio MCP server for Claude Desktop, Claude Code or any MCP client.
- * Read-only: one tool, no network calls, no payments.
+ * Read-only tools, no payments:
+ * - best_payment_method: local only, no network.
+ * - verify_purchase: reads the product page and price APIs; writes only to
+ *   your local price log and decision log (COMPRADOR_DATA_DIR).
  */
 async function main() {
   const configPath = resolveCardsConfigPath();
   const server = new McpServer({
     name: "comprador-guardian",
-    version: "0.1.0",
+    version: "0.2.0",
   });
 
   server.registerTool(
@@ -35,6 +46,24 @@ async function main() {
     // Reload on every call so edits to cards.yaml apply without a restart.
     (input) =>
       handleBestPaymentMethod(input, () => loadCardsConfig(configPath)),
+  );
+
+  const verifyDeps = defaultVerifyDeps(configPath);
+  server.registerTool(
+    VERIFY_PURCHASE_TOOL,
+    {
+      title: "Check a purchase before paying",
+      description: VERIFY_PURCHASE_DESCRIPTION,
+      inputSchema: VerifyPurchaseInputSchema,
+      outputSchema: VerifyPurchaseOutputShape,
+      annotations: {
+        // Reads the web, writes nothing outside this machine's own logs.
+        readOnlyHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    (input) => handleVerifyPurchase(input, verifyDeps),
   );
 
   await server.connect(new StdioServerTransport());
