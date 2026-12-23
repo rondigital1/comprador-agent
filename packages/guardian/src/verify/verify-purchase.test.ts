@@ -599,19 +599,27 @@ describe("verifyPurchase: review regressions", () => {
       {
         "@context": "https://schema.org",
         "@graph": [
-          productLd(),
           {
             "@type": "Product",
             name: "Related cable",
             gtin13: "4006381333931",
             offers: { "@type": "Offer", price: 5, priceCurrency: "USD" },
           },
+          // The main product names its URL; the page was opened with tracking parameters.
+          productLd({ url: PAGE.split("?")[0] }),
+          {
+            "@type": "Product",
+            name: "Another related item",
+            gtin13: "4006381333931",
+            offers: { "@type": "Offer", price: 5, priceCurrency: "USD" },
+          },
         ],
       },
     ]);
-    const { deps } = setup({ pages: { [PAGE]: html } });
+    const tracked = `${PAGE}&utm_source=newsletter`;
+    const { deps } = setup({ pages: { [tracked]: html } });
     const { verdict } = await verifyPurchase(
-      request({ expected: { condition: "new", gtin: UPC_A } }),
+      request({ url: tracked, expected: { condition: "new", gtin: UPC_A } }),
       deps,
     );
     expect(verdict.product).toMatchObject({
@@ -619,6 +627,136 @@ describe("verifyPurchase: review regressions", () => {
       gtin: `00${UPC_A}`,
     });
     expect(verdict.decision).toBe("buy_here");
+  });
+
+  it("waits on a page with several products and none tied to the link", async () => {
+    const html = pageHtml([
+      productLd(),
+      {
+        "@type": "Product",
+        name: "Related cable",
+        gtin13: "4006381333931",
+        offers: { "@type": "Offer", price: 5, priceCurrency: "USD" },
+      },
+    ]);
+    const { deps } = setup({ pages: { [PAGE]: html } });
+    const { verdict } = await verifyPurchase(
+      request({ expected: { condition: "new", gtin: "4006381333931" } }),
+      deps,
+    );
+    expect(verdict.decision).toBe("wait");
+    expect(codes(verdict.reasons)).toContain("ambiguous_product");
+    expect(codes(verdict.reasons)).not.toContain("gtin_mismatch");
+  });
+
+  it("treats only listed country sites as the real store abroad", async () => {
+    const young = setup({ registeredAt: "2026-12-20T00:00:00Z" });
+    const scam = await verifyPurchase(
+      request({ url: "https://www.bestbuy.us/site/x.p" }),
+      young.deps,
+    );
+    expect(scam.verdict.decision).toBe("block");
+    const short = setup({ registeredAt: "2026-12-20T00:00:00Z" });
+    expect(
+      (await verifyPurchase(request({ url: "https://hp.ru/p/x" }), short.deps))
+        .verdict.decision,
+    ).not.toBe("buy_here");
+    const gbp = setup({
+      pages: {
+        "https://www.amazon.co.uk/dp/B1": pageHtml([
+          productLd({}, { priceCurrency: "GBP" }),
+        ]),
+      },
+    });
+    expect(
+      (
+        await verifyPurchase(
+          request({ url: "https://www.amazon.co.uk/dp/B1" }),
+          gbp.deps,
+        )
+      ).verdict.decision,
+    ).toBe("wait");
+    const none = setup({
+      pages: {
+        "https://www.amazon.de/dp/B1": pageHtml([
+          productLd({}, { priceCurrency: undefined }),
+        ]),
+      },
+    });
+    expect(
+      (
+        await verifyPurchase(
+          request({ url: "https://www.amazon.de/dp/B1" }),
+          none.deps,
+        )
+      ).verdict.decision,
+    ).toBe("wait");
+  });
+
+  it("blocks a model number that only shares a prefix", async () => {
+    for (const [pageMpn, wanted] of [
+      ["RTX4070TI", "RTX4070"],
+      ["SM-S928U1", "SM-S928U"],
+    ]) {
+      const html = pageHtml([productLd({ mpn: pageMpn })]);
+      const { deps } = setup({ pages: { [PAGE]: html } });
+      const { verdict } = await verifyPurchase(
+        request({ expected: { condition: "new", mpn: wanted } }),
+        deps,
+      );
+      expect(codes(verdict.reasons), pageMpn).toContain("mpn_mismatch");
+    }
+  });
+
+  it("recommends an exact-UPC deep discount with a warning, never 'nothing beats it'", async () => {
+    const { deps } = setup({
+      offers: [offer({ priceMinor: 18_999, gtin: UPC_A })],
+    });
+    const { verdict } = await verifyPurchase(request(), deps);
+    expect(verdict.decision).toBe("buy_elsewhere");
+    expect(codes(verdict.reasons)).toContain("deep_discount");
+    expect(verdict.confidence).not.toBe("high");
+  });
+
+  it.each([
+    "Sony WH-1000XM5 Headphones (Restored)",
+    "Used Sony WH-1000XM5 Headphones",
+  ])("sees '%s' as not new", async (title) => {
+    const html = pageHtml([productLd({ name: title })]);
+    const { deps } = setup({ pages: { [PAGE]: html } });
+    expect(
+      codes((await verifyPurchase(request(), deps)).verdict.reasons),
+    ).toContain("condition_conflict");
+  });
+
+  it.each([
+    "Anker USB-C Cable – used with iPhone 15",
+    "Sony | Used by pros WH-1000XM5",
+    "Used with any phone: Anker cable",
+  ])("doesn't block '%s'", async (title) => {
+    const html = pageHtml([productLd({ name: title })]);
+    const { deps } = setup({ pages: { [PAGE]: html } });
+    expect(
+      codes((await verifyPurchase(request(), deps)).verdict.reasons),
+    ).not.toContain("condition_conflict");
+  });
+
+  it("treats an unlisted-before platform like Strikingly as a platform shop", async () => {
+    const { deps, domainLookups } = setup({
+      registeredAt: "2012-01-01T00:00:00Z",
+    });
+    const { verdict } = await verifyPurchase(
+      request({ url: "https://deals.mystrikingly.com/p" }),
+      deps,
+    );
+    expect(domainLookups).toEqual([]);
+    expect(verdict.decision).toBe("wait");
+  });
+
+  it("keeps an unverified store's own price out of your history", async () => {
+    const { deps, priceHistory } = setup({ registeredAt: null });
+    await verifyPurchase(request({ url: "https://mystery-shop.com/p" }), deps);
+    expect(priceHistory.rows).toEqual([]);
   });
 
   it("doesn't take a platform's age as the shop's", async () => {
@@ -719,7 +857,20 @@ describe("verifyPurchase: review regressions", () => {
     );
     expect(
       codes((await run("Best Buy Marketplace Deals", "Best Buy")).reasons),
-    ).toContain("seller_mismatch");
+    ).toContain("seller_name_differs");
+    expect(codes((await run("TopDeals LLC", "Best Buy")).reasons)).toContain(
+      "seller_mismatch",
+    );
+    for (const [seller, expected] of [
+      ["Costco Wholesale", "Costco"],
+      ["Apple Store", "Apple"],
+      ["Lowe's Home Centers, LLC", "Lowe's"],
+      ["Amazon.com Services LLC", "Amazon"],
+    ]) {
+      const reasons = codes((await run(seller!, expected)).reasons);
+      expect(reasons, seller).not.toContain("seller_mismatch");
+      expect(reasons, seller).not.toContain("seller_name_differs");
+    }
     expect(codes((await run("Best Buy Marketplace Deals")).reasons)).toContain(
       "third_party_seller",
     );

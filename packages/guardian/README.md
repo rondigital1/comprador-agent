@@ -150,8 +150,12 @@ decision rested on and tell if the log was edited.
 | `COMPRADOR_TAX_RATE_PCT` | Sales tax at your ship-to address, e.g. `7`                                                                               | Suggested          |
 | `COMPRADOR_DATA_DIR`     | Where the price log and decision log live; default `~/.comprador`                                                         | Optional           |
 
-Without keys it still checks the page, the store and your price history, and
-says which comparisons it skipped. Put the variables in the `env` block of
+Without a price-source key it still checks the page, the store and your
+price history, but it never says buy_here: with no other store compared, the
+best it can say is wait (or block). It answers wait the same way when the
+page has no product data, isn't in dollars, describes several products, or
+is on a store it can't vouch for (an unknown domain under a year old, or a
+shop on a platform like Shopify or Wix whose age can't be checked). Put the variables in the `env` block of
 `claude_desktop_config.json`, never in the repo.
 
 ### Files it writes
@@ -165,8 +169,10 @@ the price APIs and the RDAP lookup.
 - Stores that block automated readers (common for big retailers) come back
   "couldn't read the page": the verdict is wait, with low confidence.
 - Tax is a flat estimate; member prices, cart fees and coupons aren't seen.
-- The DNS check and the fetch resolve the host separately, so a DNS
-  rebinding trick isn't caught. Fine for a local, single-user tool.
+- Store hosting platforms are a hand-kept list; a full Public Suffix List
+  (the `tldts` package) would cover every platform but adds a dependency.
+- The decision log is chained per process; two MCP servers writing the same
+  file at once can fork it, which `verifyChain` shows.
 
 ## Not done yet
 

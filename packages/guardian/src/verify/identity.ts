@@ -60,7 +60,7 @@ export const normalizeBrand = (value: string | null | undefined) =>
  * "- Used" or "Used - Like New".
  */
 export const CONDITION_IN_TITLE =
-  /\b(renewed|refurbished|reconditioned|remanufactured|pre-?owned|open[- ]box)\b|\(\s*used[^)]*\)|[-–|]\s*used\b|\bused\s*[-–:]\s*(like new|very good|good|acceptable|fair)\b/i;
+  /\b(renewed|refurbished|reconditioned|remanufactured|restored|pre-?owned|open[- ]box)\b|\(\s*used[^)]*\)|^\s*used\b(?!\s+(with|by|for|in|on)\b)|[-–|]\s*used\s*($|[-–:,)|]|\s+(like new|very good|good|acceptable|fair)\b)|\bused\s*[-–:]\s*(like new|very good|good|acceptable|fair)\b/i;
 
 /** The condition a title announces, if it announces one. */
 export function conditionInTitle(

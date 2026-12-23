@@ -14,6 +14,8 @@ export type KnownStore = {
   domains: string[];
   /** Third-party sellers list on this site, so "sold by" matters. */
   marketplace?: boolean;
+  /** The same company's sites for other countries. Only these count as "abroad", never a guess from the name. */
+  countryDomains?: string[];
 };
 
 /**
@@ -22,14 +24,73 @@ export type KnownStore = {
  * directory is merged in at run time.
  */
 export const KNOWN_STORES: KnownStore[] = [
-  { name: "Amazon", domains: ["amazon.com"], marketplace: true },
-  { name: "Walmart", domains: ["walmart.com"], marketplace: true },
+  {
+    name: "Amazon",
+    domains: ["amazon.com"],
+    marketplace: true,
+    countryDomains: [
+      "amazon.ca",
+      "amazon.com.mx",
+      "amazon.co.uk",
+      "amazon.de",
+      "amazon.fr",
+      "amazon.it",
+      "amazon.es",
+      "amazon.nl",
+      "amazon.com.be",
+      "amazon.se",
+      "amazon.pl",
+      "amazon.com.tr",
+      "amazon.co.jp",
+      "amazon.com.au",
+      "amazon.com.br",
+      "amazon.in",
+      "amazon.sg",
+      "amazon.ae",
+      "amazon.sa",
+      "amazon.eg",
+    ],
+  },
+  {
+    name: "Walmart",
+    domains: ["walmart.com"],
+    marketplace: true,
+    countryDomains: ["walmart.ca", "walmart.com.mx"],
+  },
   { name: "Target", domains: ["target.com"], marketplace: true },
-  { name: "Best Buy", domains: ["bestbuy.com"], marketplace: true },
-  { name: "eBay", domains: ["ebay.com"], marketplace: true },
+  {
+    name: "Best Buy",
+    domains: ["bestbuy.com"],
+    marketplace: true,
+    countryDomains: ["bestbuy.ca"],
+  },
+  {
+    name: "eBay",
+    domains: ["ebay.com"],
+    marketplace: true,
+    countryDomains: [
+      "ebay.ca",
+      "ebay.co.uk",
+      "ebay.de",
+      "ebay.fr",
+      "ebay.it",
+      "ebay.es",
+      "ebay.com.au",
+    ],
+  },
   { name: "Etsy", domains: ["etsy.com"], marketplace: true },
   { name: "Newegg", domains: ["newegg.com"], marketplace: true },
-  { name: "Costco", domains: ["costco.com"] },
+  {
+    name: "Costco",
+    domains: ["costco.com"],
+    countryDomains: [
+      "costco.ca",
+      "costco.co.uk",
+      "costco.com.mx",
+      "costco.com.au",
+      "costco.co.jp",
+    ],
+  },
   { name: "Sam's Club", domains: ["samsclub.com"] },
   { name: "BJ's", domains: ["bjs.com"] },
   { name: "The Home Depot", domains: ["homedepot.com"], marketplace: true },
@@ -106,6 +167,20 @@ export const PLATFORM_SUFFIXES = [
   "storenvy.com",
   "ecwid.com",
   "company.site",
+  "mystrikingly.com",
+  "mybigcommerce.com",
+  "jimdosite.com",
+  "sellfy.store",
+  "onrender.com",
+  "azurewebsites.net",
+  "amplifyapp.com",
+  "framer.website",
+  "glitch.me",
+  "surge.sh",
+  "business.site",
+  "tilda.ws",
+  "myshopline.com",
+  "shopbase.com",
 ];
 
 /** The platform a host is a store subdomain of, or null. */
@@ -230,61 +305,18 @@ export function lookAlikeOf(
   return null;
 }
 
-const GENERIC_CCTLDS = new Set([
-  "co",
-  "io",
-  "ai",
-  "me",
-  "tv",
-  "cc",
-  "ly",
-  "to",
-  "gg",
-  "sh",
-  "so",
-  "st",
-  "ws",
-  "la",
-  "fm",
-  "am",
-  "nu",
-  "vc",
-  "pw",
-  "tk",
-  "ml",
-  "ga",
-  "cf",
-  "gq",
-]);
-
 /**
- * The known store whose exact name sits on another country's domain
- * ("amazon.co.uk", "bestbuy.ca"). That's usually the real store abroad, not
- * an imitation: worth a warning about currency and shipping, not a block.
+ * The known store whose listed country site this is ("amazon.co.uk",
+ * "bestbuy.ca"): the real store abroad, worth a warning about currency and
+ * shipping, not a block. Only listed domains count; "bestbuy.us" registered
+ * last week stays a look-alike.
  */
 export function sameBrandOtherCountry(
   host: string,
   stores: readonly KnownStore[],
 ): KnownStore | null {
   const domain = registrableDomain(host);
-  if (platformOf(host)) return null;
-  const [label, ...suffix] = domain.split(".");
-  // Country domains only: two-letter TLD, or a known two-part country suffix.
-  const suffixText = suffix.join(".");
-  // Two-letter TLDs sold as generic names (.co, .io, .shop-style uses) don't count.
-  if (GENERIC_CCTLDS.has(suffixText)) return null;
-  if (!/^[a-z]{2}$/.test(suffixText) && !MULTI_PART_SUFFIXES.has(suffixText))
-    return null;
-  for (const store of stores) {
-    if (
-      store.domains.some(
-        (known) => known.split(".")[0] === label && known !== domain,
-      )
-    ) {
-      return store;
-    }
-  }
-  return null;
+  return stores.find((store) => store.countryDomains?.includes(domain)) ?? null;
 }
 
 /** Payment methods that leave a buyer with no chargeback. */

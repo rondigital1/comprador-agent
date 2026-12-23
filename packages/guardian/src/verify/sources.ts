@@ -178,9 +178,14 @@ export function parseSerpApiShopping(
     const storeName = untrustedText(row.source, 80);
     if (priceMinor === null || !storeName) continue;
     const link = safeOfferUrl(row.link);
+    // A Google redirect link names Google, not the store; drop the host so
+    // the store is known by its name instead.
+    const linkHost = hostOf(link);
+    const aggregator =
+      linkHost !== null && /(^|\.)google\.[a-z.]+$/.test(linkHost);
     offers.push({
       storeName,
-      host: hostOf(link),
+      host: aggregator ? null : linkHost,
       url: link ?? safeOfferUrl(row.product_link),
       title: untrustedText(row.title, 200),
       priceMinor,

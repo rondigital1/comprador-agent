@@ -306,7 +306,9 @@ export async function verifyPurchase(
 
   // Record what was seen, after deciding, so this check never counts as its own history.
   const observations: PriceObservation[] = [];
-  if (page && verdict.decision !== "block") {
+  // An unverified store's own price stays out too: a scam shop's fake low
+  // price shouldn't become your "usual" price.
+  if (page && verdict.decision !== "block" && verdict.storeVerified) {
     observations.push({
       at: now.toISOString(),
       itemKey,

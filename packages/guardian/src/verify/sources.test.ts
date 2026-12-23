@@ -210,3 +210,23 @@ describe("offer URLs and GTIN queries", () => {
     expect(searchableGtin("04006381333931")).toBe("4006381333931");
   });
 });
+
+describe("Google redirect links", () => {
+  it("drops a google.com host so the store is known by its name", async () => {
+    const payload = {
+      shopping_results: [
+        {
+          title: "x",
+          link: "https://www.google.com/url?url=https://www.target.com/p/1",
+          source: "Target",
+          extracted_price: 10,
+        },
+      ],
+    };
+    const result = await new SerpApiShoppingSource("k").findOffers(
+      { gtin: UPC_A, mpn: null, brand: null, title: null },
+      async () => ({ body: JSON.stringify(payload), fetchedAt: AT }),
+    );
+    expect(result.offers[0]).toMatchObject({ storeName: "Target", host: null });
+  });
+});

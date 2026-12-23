@@ -29,7 +29,7 @@ import type {
  * answer for you afterwards, but it never makes the call.
  */
 
-export const POLICY_VERSION = "2026-12-23.1";
+export const POLICY_VERSION = "2026-12-23.2";
 
 export type PolicyRules = {
   /** Buy elsewhere only when it saves at least this much, in cents... */
@@ -167,6 +167,8 @@ export type Verdict = {
   sale: SaleCheck | null;
   checks: Check[];
   notChecked: string[];
+  /** Whether the store is known, or its domain is old enough to trust. */
+  storeVerified: boolean;
   policyVersion: string;
 };
 
@@ -185,7 +187,29 @@ const SELLER_FILLER = new Set([
   "usa",
   "us",
   "the",
+  // Store-format words: "Costco Wholesale", "Apple Store", "Lowe's Home Centers".
+  "wholesale",
+  "store",
+  "stores",
+  "home",
+  "centers",
+  "center",
+  "retail",
+  "online",
 ]);
+
+/**
+ * A model number that only adds a colour or region code after a separator:
+ * "WH1000XM5/B", "MU963LL/A", "XYZ-BLK". "RTX4070TI" or "SM-S928U1" is
+ * another model, not a suffix.
+ */
+export function isMpnSuffixOf(longer: string, shorter: string): boolean {
+  const base = longer.replace(
+    /(?:[\/-][A-Za-z]{1,3}|LL\/A|[A-Z]{1,2}\/A)$/,
+    "",
+  );
+  return base !== longer && normalizeMpn(base) === normalizeMpn(shorter);
+}
 
 /** "Amazon.com Services LLC" -> "amazon"; "Best Buy" -> "bestbuy". Empty when nothing is left. */
 export const sellerKey = (name: string) =>
@@ -387,6 +411,18 @@ export function decide(input: PolicyInput): Verdict {
         "expected_gtin_invalid",
         "The UPC/EAN you gave isn't valid, so it wasn't compared.",
       );
+    } else if (
+      expectedGtin &&
+      pageGtin &&
+      expectedGtin !== pageGtin &&
+      page.ambiguousProduct
+    ) {
+      // The UPC may belong to a related product on the page, not this one.
+      add(
+        "warn",
+        "gtin_unconfirmed",
+        "The page's UPC/EAN doesn't match yours, but the page is ambiguous, so I may have read another product.",
+      );
     } else if (expectedGtin && pageGtin && expectedGtin !== pageGtin) {
       add(
         "block",
@@ -401,17 +437,23 @@ export function decide(input: PolicyInput): Verdict {
     }
     const expectedMpn = normalizeMpn(expected.mpn);
     const pageMpn = normalizeMpn(page.mpn);
-    const mpnPrefix =
+    const mpnSuffix =
       expectedMpn !== null &&
       pageMpn !== null &&
-      (pageMpn.startsWith(expectedMpn) || expectedMpn.startsWith(pageMpn));
-    if (expectedMpn && pageMpn && expectedMpn !== pageMpn && mpnPrefix) {
+      (isMpnSuffixOf(page.mpn!, expected.mpn!) ||
+        isMpnSuffixOf(expected.mpn!, page.mpn!));
+    if (expectedMpn && pageMpn && expectedMpn !== pageMpn && mpnSuffix) {
       // "WH1000XM5" vs "WH1000XM5/B": a colour or region suffix, not another model.
       add(
         "warn",
         "mpn_suffix",
-        `The page's model number ${page.mpn} extends ${expected.mpn}; check the colour or region.`,
+        `The page's model number ${page.mpn} differs from ${expected.mpn} only by a colour or region code; check it.`,
       );
+      checks.push({
+        name: "exact item",
+        status: "warning",
+        detail: "model number differs by a suffix",
+      });
     } else if (expectedMpn && pageMpn && expectedMpn !== pageMpn) {
       add(
         "block",
@@ -502,7 +544,22 @@ export function decide(input: PolicyInput): Verdict {
     if (seller && !key) {
       add("warn", "seller_unreadable", "The page names a seller I can't read.");
     }
-    if (expectedKey && key && key !== expectedKey) {
+    const expectedWords = expected.seller
+      ? titleTokens(expected.seller).filter((w) => !SELLER_FILLER.has(w))
+      : [];
+    const sellerWords = new Set(seller ? titleTokens(seller) : []);
+    const namesOverlap =
+      expectedWords.length > 0 &&
+      expectedWords.every((w) => sellerWords.has(w));
+    if (expectedKey && key && key !== expectedKey && namesOverlap) {
+      // "Best Buy Marketplace Deals" when you asked for "Best Buy": close, not the same.
+      add(
+        "warn",
+        "seller_name_differs",
+        `It's sold by "${seller}", which isn't exactly ${expected.seller}; check who ships it.`,
+      );
+      checks.push({ name: "seller", status: "warning", detail: seller ?? "" });
+    } else if (expectedKey && key && key !== expectedKey) {
       add(
         "block",
         "seller_mismatch",
@@ -721,10 +778,13 @@ export function decide(input: PolicyInput): Verdict {
       isComparable(alt.match.strength) &&
       (alt.condition === null || alt.condition === expected.condition),
   );
-  // Far cheaper than here for "the same item" usually means it isn't: an
-  // accessory, a used unit, a scam listing. Show it, never recommend it.
-  const suspect = (alt: Alternative) =>
+  // Far cheaper than here for a title-only match usually means it isn't the
+  // same item: an accessory, a used unit. Show it, never recommend it. An
+  // exact UPC or model match that cheap is still recommended, with a warning.
+  const deepDiscount = (alt: Alternative) =>
     alt.unitPriceMinor < request.priceSeenMinor * SUSPECT_CHEAP_RATIO;
+  const suspect = (alt: Alternative) =>
+    alt.match.strength === "probable" && deepDiscount(alt);
   const recommendable = comparable.filter(
     (alt) => alt.trusted && !suspect(alt),
   );
@@ -742,6 +802,13 @@ export function decide(input: PolicyInput): Verdict {
   );
   const bestAlternative =
     recommendable.find((alt) => alt.savingsMinor >= threshold) ?? null;
+  if (bestAlternative && deepDiscount(bestAlternative)) {
+    add(
+      "warn",
+      "deep_discount",
+      `${bestAlternative.storeName}'s price is less than 60% of this one for the same UPC or model; check it's new, sold by ${bestAlternative.storeName} and in stock before switching.`,
+    );
+  }
 
   const ran = input.sources.filter(
     (s) => s.status === "ok" || s.status === "no_results",
@@ -854,9 +921,15 @@ export function decide(input: PolicyInput): Verdict {
     decision = "wait";
     headline =
       "I couldn't confirm the exact item from this page, so I can't say buy.";
-  } else if (!usdOk) {
+  } else if (!usdOk || (input.store.otherCountry && page.currency !== "USD")) {
     decision = "wait";
-    headline = `The page isn't priced in US dollars (${page.currency}), so I couldn't compare it.`;
+    headline = page.currency
+      ? `The page isn't priced in US dollars (${page.currency}), so I couldn't compare it.`
+      : "This store's site is for another country and doesn't say its currency, so I couldn't compare it.";
+  } else if (page.ambiguousProduct) {
+    decision = "wait";
+    headline =
+      "The page describes several products and I couldn't tell which one this link is.";
   } else if (!storeVerified) {
     decision = "wait";
     headline =
@@ -945,6 +1018,7 @@ export function decide(input: PolicyInput): Verdict {
     sale,
     checks,
     notChecked,
+    storeVerified,
     policyVersion: POLICY_VERSION,
   };
 }

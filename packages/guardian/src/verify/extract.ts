@@ -219,6 +219,10 @@ function readOffer(offer: JsonObject): OfferFacts[] {
   ];
 }
 
+/**
+ * Same page: origin and path, plus a variant parameter when either side has
+ * one. Tracking parameters (utm_*, affiliate ids) don't make it another page.
+ */
 const sameUrl = (a: string | null, b: string) => {
   if (!a) {
     return false;
@@ -226,9 +230,12 @@ const sameUrl = (a: string | null, b: string) => {
   try {
     const left = new URL(a, b);
     const right = new URL(b);
-    left.hash = "";
-    right.hash = "";
-    return left.toString() === right.toString();
+    const path = (url: URL) => url.pathname.replace(/\/+$/, "") || "/";
+    return (
+      left.origin === right.origin &&
+      path(left) === path(right) &&
+      left.searchParams.get("variant") === right.searchParams.get("variant")
+    );
   } catch {
     return false;
   }

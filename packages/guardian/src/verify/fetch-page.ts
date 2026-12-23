@@ -280,6 +280,8 @@ export async function safeFetch(
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
+      // Release the socket now rather than at the timeout.
+      await response.body?.cancel().catch(() => undefined);
       if (!location) {
         throw new FetchRefusedError(
           `The site answered ${response.status} with no redirect.`,
@@ -297,6 +299,7 @@ export async function safeFetch(
     }
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       throw new FetchRefusedError(
         response.status === 403 || response.status === 429
           ? `The site refused the request (${response.status}); it may block automated readers.`
@@ -313,6 +316,7 @@ export async function safeFetch(
         ? /text\/html|application\/xhtml\+xml/.test(contentType)
         : /json/.test(contentType);
     if (!wanted) {
+      await response.body?.cancel().catch(() => undefined);
       throw new FetchRefusedError(
         // The header value is the server's own text, so it isn't repeated.
         `Expected ${options.accept === "html" ? "a web page" : "JSON"} but the site sent something else.`,
@@ -409,7 +413,7 @@ export const pinnedFetch: typeof fetch = (input, init) =>
         }
         const status = res.statusCode ?? 502;
         const body =
-          status === 204 || status === 304
+          status === 204 || status === 205 || status === 304
             ? null
             : (Readable.toWeb(res) as ReadableStream<Uint8Array>);
         try {
