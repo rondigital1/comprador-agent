@@ -20,6 +20,7 @@
     "dev:web": "pnpm --filter @casero/web dev",
     "dev:worker": "pnpm --filter @casero/worker dev",
     "format": "prettier --write .",
+    "guardian:mcp": "pnpm --silent --filter @casero/guardian mcp",
     "format:check": "prettier --check .",
     "lint": "pnpm -r --if-present lint",
     "test": "vitest run",
